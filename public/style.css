@@ -9,7 +9,7 @@ header p, .stage p { margin: 4px 0; color: var(--dim); }
 main { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 22px; padding: 14px 28px 28px; }
 canvas { width: 100%; aspect-ratio: 16 / 9; display: block; border-radius: 14px; border: 1px solid var(--line); background: var(--bg); }
 [hidden] { display: none !important; }
-canvas { cursor: pointer; }
+canvas { cursor: grab; touch-action: none; }
 .bar { display: flex; align-items: center; gap: 10px; padding: 12px 0; flex-wrap: wrap; }
 select { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 9px; padding: 6px 8px; }
 input[type=text] { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--accent); border-radius: 9px; padding: 6px 10px; flex: 1; min-width: 240px; }

@@ -21,6 +21,7 @@
         <div id="dots"></div>
         <button id="live" hidden>● Go live</button>
         <button id="clip">Save clip</button>
+        <label title="Drag the picture to look around; double-click to reset"><input type="checkbox" id="studio"> 3D studio</label>
         <button id="full">Full screen</button>
       </div>
       <div class="bar">
@@ -54,6 +55,13 @@
       <div id="list"></div>
     </aside>
   </main>
+  <script type="importmap">
+    { "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js/+esm",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/",
+      "talkinghead": "https://cdn.jsdelivr.net/gh/met4citizen/TalkingHead@v1.8.0/modules/talkinghead.mjs"
+    } }
+  </script>
   <script type="module" src="app.js"></script>
 </body>
 </html>

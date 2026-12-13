@@ -29,6 +29,7 @@ let turn = 0 // whose line in the scene
 let sceneStart = 0
 let playing = false
 let pausedAt = 0
+let held = false // paused part-way through a scene
 let token = 0 // cancels the voice of a scene we have left
 let speech = 'off' // off | waiting | speaking | done
 let spokenAt = 0
@@ -41,6 +42,28 @@ let wantsPlay = false // Play was pressed before the script arrived
 let hasOpenAI = false
 
 const say = (text) => { $('#status').textContent = text }
+
+// ---------- the studio ----------
+
+let studio = null // the 3D set, once loaded; until then the drawn hosts stand in
+
+// Loaded in the background: the show works without it (no WebGL, slow line).
+async function openStudio() {
+  try {
+    const { createStudio } = await import('./studio.js')
+    studio = await createStudio((text) => text && !playing && say(text))
+    say(title || 'Studio ready.')
+    if (voice.audioContext()) hookLips()
+  } catch (err) {
+    console.error('studio:', err)
+    say(`${title} · 3D studio unavailable (${err.message.slice(0, 80)})`)
+  }
+}
+
+// Lip-sync needs the audio context, which only exists after a click.
+function hookLips() {
+  studio?.listen(voice.audioContext()).then(voice.setTaps, (err) => console.error('lip-sync:', err))
+}
 
 // ---------- settings ----------
 
@@ -121,7 +144,7 @@ async function speak(i, mine) {
       if (turns[k + 1]) make(k + 1).catch(() => {})
       else if (show.scenes[i + 1]) prepareScene(show.scenes[i + 1])
       const cut = !!turns[k + 1]?.cut
-      await voice.play(blob, current, cut ? 0.3 : 0)
+      await voice.play(blob, current, cut ? 0.3 : 0, turns[k].who)
       if (!current()) return
       speech = 'waiting'
       if (!cut) await new Promise((r) => setTimeout(r, 140))
@@ -138,6 +161,8 @@ async function speak(i, mine) {
 function go(i, andPlay = playing) {
   if (!show) return
   if (wantsPlay && !writing) { wantsPlay = false; andPlay = true }
+  held = false
+  if (andPlay) voice.resume()
   index = Math.max(0, Math.min(show.scenes.length - 1, i))
   turn = 0
   sceneStart = performance.now()
@@ -152,7 +177,7 @@ function go(i, andPlay = playing) {
 const atEnd = () => show && index === show.scenes.length - 1
 
 function controls() {
-  $('#play').textContent = wantsPlay ? 'Starting…' : playing ? 'Pause' : atEnd() ? 'Watch again' : 'Play'
+  $('#play').textContent = wantsPlay ? 'Starting…' : playing ? 'Pause' : held ? 'Resume' : atEnd() ? 'Watch again' : 'Play'
   for (const [i, dot] of [...$('#dots').children].entries()) {
     dot.classList.toggle('on', i === index)
     dot.classList.toggle('seen', i < index)
@@ -181,10 +206,10 @@ function frame(now) {
     const t = Math.max(0, ((playing ? now : pausedAt) - sceneStart) / 1000)
     const scene = show.scenes[index]
     const turns = turnsOf(scene)
-    if (speech === 'off') turn = playing ? turnAt(turns, t) : 0
+    if (speech === 'off') turn = playing || held ? turnAt(turns, t) : 0
     const said = turns[Math.min(turn, turns.length - 1)]
     const note = wantsPlay ? '● WRITING THE SCRIPT' : playing && speech === 'waiting' && t > 0.8 ? '● WARMING UP THE VOICE' : ''
-    draw(ctx, show, index, t, { mouth: voice.level(), who: said.who, shot: said.shot ?? 'wide', caption: said.say, duo: $('#booth').value === 'duo', note, clock: now / 1000 })
+    draw(ctx, show, index, t, { mouth: voice.level(), turn, who: said.who, shot: said.shot ?? 'wide', caption: said.say, duo: $('#booth').value === 'duo', note, clock: now / 1000, studio: $('#studio').checked ? studio : null })
     if (playing && sceneOver(t, now)) {
       if (!atEnd()) go(index + 1)
       else {
@@ -437,7 +462,7 @@ async function checkLive() {
     show.upto = upto
     show.stats.steps = upto
     title = heading()
-    const waitingAtEnd = !playing && index === first - 1
+    const waitingAtEnd = !playing && !held && index === first - 1
     dots()
     keepScript()
     if (scenes.length) {
@@ -520,6 +545,7 @@ async function saveClip() {
 
 function toggle() {
   voice.unlock()
+  hookLips()
   if (!show || writing) {
     // Still loading or writing: remember the press and start when it lands.
     wantsPlay = !wantsPlay
@@ -528,21 +554,54 @@ function toggle() {
   if (playing) {
     stopClip()
     playing = false
+    held = true
     pausedAt = performance.now()
-    token++
-    hush()
+    voice.pause()
+    controls()
+  } else if (held) {
+    // Carry on: move the scene's clocks past the time spent paused.
+    const away = performance.now() - pausedAt
+    sceneStart += away
+    spokenAt += away
+    held = false
+    playing = true
+    voice.resume()
     controls()
   } else go(atEnd() ? 0 : index, true)
 }
 
 $('#play').onclick = toggle
-canvas.onclick = toggle
+
+// A click plays or pauses; a drag looks around the studio.
+let drag
+canvas.onpointerdown = (e) => {
+  drag = { x: e.clientX, y: e.clientY, moved: false }
+  canvas.setPointerCapture(e.pointerId)
+}
+canvas.onpointermove = (e) => {
+  if (!drag) return
+  const dx = e.clientX - drag.x
+  const dy = e.clientY - drag.y
+  if (!drag.moved && Math.hypot(dx, dy) < 6) return
+  drag = { x: e.clientX, y: e.clientY, moved: true }
+  studio?.orbit(dx, dy)
+}
+canvas.onpointerup = () => {
+  if (drag && !drag.moved) toggle()
+  drag = null
+}
+canvas.ondblclick = () => studio?.recentre()
 $('#prev').onclick = () => go(index - 1)
 $('#next').onclick = () => go(index + 1)
 $('#clip').onclick = saveClip
 $('#full').onclick = () => canvas.requestFullscreen()
+$('#studio').checked = saved('studio', 'on') === 'on'
+$('#studio').onchange = () => {
+  localStorage.setItem('studio', $('#studio').checked ? 'on' : 'off')
+  if ($('#studio').checked && !studio) openStudio()
+}
 
-const restartVoice = () => { voice.unlock(); token++; hush(); turn = 0; sceneStart = performance.now(); if (playing) speak(index, token) }
+const restartVoice = () => { held = false; voice.unlock(); token++; hush(); turn = 0; sceneStart = performance.now(); if (playing) speak(index, token) }
 $('#voice').onchange = () => { localStorage.setItem('engine', $('#voice').value); fillVoices(); restartVoice() }
 for (const who of ['a', 'b']) {
   $(`#voice-${who}`).onchange = () => { localStorage.setItem(`voice-${pickerEngine()}-${who}`, $(`#voice-${who}`).value); restartVoice() }
@@ -603,4 +662,5 @@ const ready = fetch('/api/voices').then((r) => r.json()).then((v) => {
 const wanted = new URLSearchParams(location.search).get('run')
 channels()
   .then((runs) => load(wanted ?? runs[0]?.id))
+  .then(() => $('#studio').checked && openStudio())
   .catch((err) => say(`Couldn't reach NewTv.Dev: ${err.message}`))

@@ -12,7 +12,7 @@ setDefaultAutoSelectFamilyAttemptTimeout(3000)
 const ROOT = fileURLToPath(new URL('./public/', import.meta.url))
 const CACHE = process.env.TTS_CACHE || fileURLToPath(new URL('./.cache/', import.meta.url))
 const PORT = Number(process.env.PORT ?? 4321)
-const TYPES = { '.json': 'application/json', '.onnx': 'application/octet-stream', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' }
+const TYPES = { '.glb': 'model/gltf-binary', '.json': 'application/json', '.onnx': 'application/octet-stream', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' }
 const HEADERS = {
   'x-content-type-options': 'nosniff',
   // Lets the in-browser voice model use several CPU cores.
@@ -50,7 +50,7 @@ export const server = createServer(async (req, res) => {
       return send(res, answer.status, Object.fromEntries(answer.headers), Buffer.from(await answer.arrayBuffer()))
     }
     const name = url.pathname === '/' ? 'index.html' : url.pathname.slice(1)
-    if (!/^([a-z]+\.(html|js|css)|models\/paradee13\/[a-z_0-9]+\.(json|onnx))$/.test(name)) return send(res, 404, { 'content-type': 'text/plain' }, 'Not found')
+    if (!/^([a-z]+\.(html|js|css)|models\/paradee13\/[a-z_0-9]+\.(json|onnx)|avatars\/[a-z]+\.glb)$/.test(name)) return send(res, 404, { 'content-type': 'text/plain' }, 'Not found')
     send(res, 200, { 'content-type': TYPES[extname(name)] }, await readFile(join(ROOT, name)))
   } catch (err) {
     console.error(err.message)

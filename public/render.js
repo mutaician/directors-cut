@@ -224,7 +224,133 @@ function ticker(ctx, items, clock) {
   ctx.restore()
 }
 
+// What the studio's video wall shows during a scene (1024 x 576).
+export function drawWall(ctx, show, index, t, now) {
+  const scene = show.scenes[index]
+  const accent = TONE[scene.kind][1]
+  ctx.save()
+  ctx.textBaseline = 'alphabetic'
+  ctx.textAlign = 'left'
+  const g = ctx.createLinearGradient(0, 0, 1024, 576)
+  g.addColorStop(0, TONE[scene.kind][0])
+  g.addColorStop(1, '#0b0910')
+  ctx.fillStyle = g
+  ctx.fillRect(0, 0, 1024, 576)
+  if (now.who === 'agent') {
+    ctx.scale(2.3, 2.3)
+    guest(ctx, 72, 18, t, now.mouth)
+  } else {
+    ctx.fillStyle = '#fff'
+    ctx.font = `700 ${scene.code || scene.card ? 46 : 68}px ${SERIF}`
+    let y = scene.code || scene.card ? 70 : scene.stats ? 130 : 220
+    for (const line of wrap(ctx, scene.headline, 940, scene.code || scene.card ? 2 : 4)) {
+      ctx.fillText(line, 44, y)
+      y += ctx.font.includes('46px') ? 56 : 82
+    }
+    if (scene.code) {
+      ctx.translate(-44, 0)
+      codePanel(ctx, scene.code, Math.max(0, t - 0.4), y - 20, 560 - y + 20, 978, true)
+    } else if (scene.card) {
+      ctx.translate(-30, 0)
+      card(ctx, scene.card, y - 10, 960, accent)
+    } else if (scene.stats) {
+      const boxes = [['steps', scene.stats.steps], ['files', scene.stats.files], ['failures', scene.stats.failures], ['comebacks', scene.stats.comebacks]]
+      boxes.forEach(([label, value], i) => {
+        const p = ease((t - 0.3 - i * 0.15) / 0.9)
+        ctx.fillStyle = accent
+        ctx.font = `700 96px ${SERIF}`
+        ctx.fillText(String(Math.round(value * p)), 44 + i * 245, 400)
+        ctx.fillStyle = '#ffffffaa'
+        ctx.font = `30px ${SANS}`
+        ctx.fillText(label, 44 + i * 245, 448)
+      })
+    }
+  }
+  ctx.restore()
+}
+
+const NAMES = { a: 'ANCHOR', b: 'ANALYST', agent: 'THE AGENT' }
+
+// Banner, station bug, ticker and lower third, shared by both kinds of picture.
+function chrome(ctx, show, scene, now) {
+  const accent = TONE[scene.kind][1]
+  ctx.textAlign = 'left'
+  ctx.font = `800 22px ${SANS}`
+  ctx.fillStyle = accent
+  ctx.fillRect(40, 36, ctx.measureText(scene.kicker).width + 28, 40)
+  ctx.fillStyle = '#17121f'
+  ctx.fillText(scene.kicker, 54, 64)
+  ctx.textAlign = 'right'
+  ctx.font = `800 19px ${SANS}`
+  const bug = `${show.live ? '● LIVE  ' : ''}DIRECTOR'S CUT${scene.when ? `  ·  ${scene.when}` : ''}`
+  const wide = ctx.measureText(bug).width
+  ctx.fillStyle = '#000000b3'
+  ctx.fillRect(W - 54 - wide, 36, wide + 28, 40)
+  ctx.fillStyle = '#ffffffdd'
+  ctx.fillText(bug, W - 40, 63)
+  ticker(ctx, show.ticker, now.clock)
+  if (now.note) {
+    ctx.fillStyle = '#ffffffc0'
+    ctx.font = `700 18px ${SANS}`
+    ctx.fillText(now.note, W - 40, H - 122)
+  }
+  ctx.textAlign = 'left'
+  const color = now.who === 'b' ? '#8fd0ff' : now.who === 'agent' ? '#3ddc97' : accent
+  ctx.fillStyle = '#000000d0'
+  ctx.fillRect(0, H - 78, W, 78)
+  ctx.fillStyle = color
+  ctx.fillRect(0, H - 78, W, 3)
+  ctx.font = `800 14px ${SANS}`
+  ctx.fillText(NAMES[now.who] ?? '', 48, H - 56)
+  ctx.fillStyle = now.who === 'a' ? '#fff' : color
+  ctx.font = `23px ${SANS}`
+  wrap(ctx, now.caption, W - 120, 2).forEach((line, i) => ctx.fillText(line, 48, H - 32 + i * 26))
+}
+
+// The broadcast as seen through the studio cameras.
+function broadcast(ctx, studio, show, index, t, now) {
+  const scene = show.scenes[index]
+  drawWall(studio.wall, show, index, t, now)
+  const speaker = now.who === 'b' && now.duo ? 'b' : 'a'
+  if (now.shot === 'screen' && scene.code && now.who !== 'agent') {
+    // The code takes the screen, the speaker stays in a corner window.
+    backdrop(ctx, scene, t)
+    ctx.fillStyle = '#fff'
+    ctx.font = `700 30px ${SERIF}`
+    ctx.fillText(wrap(ctx, scene.headline, 1100, 1)[0], 60, 126)
+    codePanel(ctx, scene.code, Math.max(0, t - 0.4), 150, 440, 1160, true)
+    const view = studio.render(speaker, { duo: now.duo, clock: t, angle: 0, speaker: now.who })
+    ctx.drawImage(view, 280, 40, 720, 640, 992, 380, 230, 205)
+    ctx.strokeStyle = TONE[scene.kind][1]
+    ctx.lineWidth = 3
+    ctx.strokeRect(992, 380, 230, 205)
+  } else {
+    let shot = now.who === 'agent' || now.shot === 'wide' || now.shot === 'screen' ? 'wide' : speaker
+    // The programme opens with a sweep across the studio.
+    if (index === 0 && t < 6) shot = 'open'
+    // A different angle each time the camera cuts.
+    const angle = index * 3 + (now.turn ?? 0)
+    ctx.drawImage(studio.render(shot, { duo: now.duo, clock: t, angle, speaker: now.who }), 0, 0, W, H)
+    if (shot === 'a' || shot === 'b') {
+      ctx.fillStyle = '#000000a6'
+      ctx.fillRect(40, H - 172, 560, 44)
+      ctx.fillStyle = '#fff'
+      ctx.font = `700 22px ${SERIF}`
+      ctx.fillText(wrap(ctx, scene.headline, 530, 1)[0], 56, H - 143)
+    }
+  }
+  if (scene.kind === 'win') confetti(ctx, t)
+  chrome(ctx, show, scene, now)
+}
+
 export function draw(ctx, show, index, t, now) {
+  if (now.studio) {
+    ctx.save()
+    ctx.textBaseline = 'alphabetic'
+    broadcast(ctx, now.studio, show, index, t, now)
+    ctx.restore()
+    return
+  }
   const scene = show.scenes[index]
   const accent = TONE[scene.kind][1]
   const full = now.shot === 'screen' && scene.code // the code takes the screen

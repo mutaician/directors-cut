@@ -9,6 +9,9 @@ let context
 let analyser
 let samples
 const sources = new Set() // more than one while someone cuts in
+let taps = {} // extra listeners per speaker, for lip-sync
+export const setTaps = (byWho) => { taps = byWho ?? {} }
+export const audioContext = () => context
 let tape // the same sound, as a stream a recorder can take
 let finish
 let worker
@@ -49,7 +52,7 @@ async function openai({ say, kind, style, custom, voice, sig }) {
 // Which voice speaks this turn: the viewer's pick, or the style's own.
 export function voiceFor(engine, who, picked, style, custom) {
   const own = (resolveStyle(style, custom) ?? resolveStyle(DEFAULT_STYLE))[engine]
-  if (who === 'agent') return engine === 'openai' ? 'echo' : 'bf_isabella' // the guest has its own voice
+  if (who === 'agent') return engine === 'openai' ? 'echo' : 'am_puck' // the guest has its own voice
   return picked || own[who === 'b' ? 1 : 0]
 }
 
@@ -85,21 +88,30 @@ export function stop() {
   finish?.()
 }
 
+// Freezes the sound where it is; `resume` carries on from the same word.
+export const pause = () => context?.suspend()
+export const resume = () => context?.resume()
+
 // Resolves when the line has been said, or `early` seconds before, so the
 // next speaker can cut in; also when it is stopped.
-export async function play(blob, stillWanted, early = 0) {
+export async function play(blob, stillWanted, early = 0, who) {
   const buffer = await context.decodeAudioData(await blob.arrayBuffer())
   if (!stillWanted()) return
   const source = context.createBufferSource()
   source.buffer = buffer
   source.connect(analyser)
+  if (taps[who]) source.connect(taps[who])
   sources.add(source)
+  let watch
   await new Promise((resolve) => {
     finish = resolve
     source.onended = () => { sources.delete(source); resolve() }
+    // Timed by the audio's own clock, which stands still while paused.
+    const cutIn = context.currentTime + buffer.duration - early
     source.start()
-    if (early && buffer.duration > 1) setTimeout(resolve, (buffer.duration - early) * 1000)
+    if (early && buffer.duration > 1) watch = setInterval(() => context.currentTime >= cutIn && resolve(), 30)
   })
+  clearInterval(watch)
 }
 
 // 0 (silent) to 1 (loud).

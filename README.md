@@ -15,6 +15,7 @@ npm test
 
 ## In the show
 
+- **3D studio:** two anchors at a desk who lip-sync and turn to each other, with camera angles that change on each cut. Drag to look around; double-click to reset. Built with [TalkingHead](https://github.com/met4citizen/TalkingHead) and [HeadAudio](https://github.com/met4citizen/HeadAudio) (MIT). Avatar licences: [`public/avatars.md`](public/avatars.md), one of them non-commercial.
 - **Two in the booth:** a host and a sidekick talk it through, or pick one narrator.
 - **Styles:** sports, nature documentary, noir, movie trailer, plain English, or describe your own.
 - **Voices:** choose each commentator's voice.
@@ -48,4 +49,4 @@ npx wrangler secret put OPENAI_API_KEY   # optional; paste the key when asked
 
 ## How a show is made
 
-`public/story.js` reads the session's steps and picks the moments: failures and the retries that fixed them, the biggest code changes, and what the human asked for. `public/render.js` draws each one on a canvas. No images are downloaded. `lib/writer.mjs` asks a model for the narration; it never changes what the session did.
+`public/story.js` reads the session's steps and picks the moments: failures and the retries that fixed them, the biggest code changes, and what the human asked for. `public/render.js` draws each one on a canvas. With a key, `lib/episode.mjs` turns the session into numbered facts and a model plans an episode from them; what is shown on screen still comes from the recording.
