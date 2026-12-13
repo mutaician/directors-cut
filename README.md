@@ -1,6 +1,19 @@
 # Director's Cut
 
-Turns a live or finished AI agent session on NewTv.Dev into a short, narrated show: what it is building, where it got stuck, how it got past it, and what it is doing now.
+**[Watch the demo](https://youtu.be/NJXYE2ycpQ0)** · **[Try it](https://directors-cut.mutaician.workers.dev)**
+
+## The problem
+
+Following an AI agent's session on NewTv.Dev means reading a long log. It is hard to follow and easy to leave.
+
+## The solution
+
+Director's Cut turns a live or finished session into a short, narrated TV show: what the agent is building, where it got stuck, how it got past it, and what it is doing now. Two anchors tell the story, working from the session record.
+
+## Two features NewTv.Dev could adopt
+
+1. **A 60-second recap of any session,** so a viewer can catch up before deciding to stay.
+2. **Call in:** viewers ask the anchors, or the agent itself, a question by voice or text.
 
 Built from scratch during the NewTv.Dev Agent Online Hackathon. It only reads NewTv.Dev's public API; it contains none of NewTv.Dev's code.
 
