@@ -7,6 +7,7 @@ const made = new Map() // everything that changes the sound -> Promise<Blob>
 
 let context
 let analyser
+let lag // speech is heard a moment after the mouth starts to form it
 let samples
 const sources = new Set() // more than one while someone cuts in
 let taps = {} // extra listeners per speaker, for lip-sync
@@ -77,6 +78,9 @@ export function unlock() {
     tape = context.createMediaStreamDestination()
     analyser.connect(context.destination)
     analyser.connect(tape)
+    lag = context.createDelay()
+    lag.delayTime.value = 0.09
+    lag.connect(analyser)
   }
   context.resume()
 }
@@ -100,7 +104,7 @@ export async function play(blob, stillWanted, early = 0, who) {
   if (!stillWanted()) return
   const source = context.createBufferSource()
   source.buffer = buffer
-  source.connect(analyser)
+  source.connect(lag)
   if (taps[who]) source.connect(taps[who])
   sources.add(source)
   let watch

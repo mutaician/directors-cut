@@ -36,3 +36,7 @@ aside { max-height: calc(100vh - 130px); overflow: auto; }
 #list span { font-size: 12px; color: var(--dim); }
 #list span.live { color: #ff6b78; }
 @media (max-width: 900px) { main { grid-template-columns: 1fr; } aside { max-height: none; } }
+
+#rec { margin: 8px 0 0; padding: 8px 12px; border-radius: 8px; background: #ffffff12; }
+#rec.live { background: #e5484d33; }
+#rec[hidden] { display: none; }

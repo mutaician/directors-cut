@@ -160,7 +160,7 @@ async function speak(i, mine) {
       if (!current()) return
       turn = k
       speech = 'speaking'
-      say(clip?.state === 'recording' ? 'Recording. Keep this tab in front until the show ends.' : title)
+      say(title)
       // The reply is made while this line is said, so it can come straight back.
       if (turns[k + 1]) make(k + 1).catch(() => {})
       else if (show.scenes[i + 1]) prepareScene(show.scenes[i + 1])
@@ -517,26 +517,47 @@ $('#live').onclick = () => {
 
 let clip
 let preparingClip = false
+let recTimer
 
+// Words under the picture, never on it: anything on the canvas gets recorded.
+function recNote(text, live = false) {
+  $('#rec').textContent = text
+  $('#rec').hidden = !text
+  $('#rec').classList.toggle('live', live)
+}
+
+const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
+
+// Throws the recording away.
 function stopClip() {
   preparingClip = false
+  clearInterval(recTimer)
   if (clip?.state === 'recording') { clip.cancelled = true; clip.stop() }
   $('#clip').textContent = 'Save clip'
+  recNote('')
+}
+
+// Ends the recording and downloads what there is.
+function finishClip() {
+  if (clip?.state === 'recording') clip.stop()
 }
 
 async function saveClip() {
-  if (clip?.state === 'recording' || preparingClip) { stopClip(); go(index, false); return say('Clip cancelled.') }
+  if (preparingClip) { stopClip(); return say('Clip cancelled.') }
+  if (clip?.state === 'recording') return toggle() // pausing saves it
   if (!show || writing) return say('Wait for the script, then save the clip.')
   unlockSound()
   stopLive()
   go(0, false)
   preparingClip = true
-  $('#clip').textContent = 'Cancel clip'
+  $('#clip').textContent = 'Cancel'
   const mine = loading
   // Make every line first, so the recording has no gaps.
   const jobs = show.scenes.flatMap((s) => prepareScene(s)).filter(Boolean)
   let made = 0
-  jobs.forEach((job) => job.then(() => preparingClip && say(`Preparing voices ${++made}/${jobs.length}…`), () => {}))
+  const preparing = () => recNote(`Getting the voices ready (${made}/${jobs.length}). Recording starts right after.`)
+  preparing()
+  jobs.forEach((job) => job.then(() => { made++; if (preparingClip) preparing() }, () => {}))
   await Promise.allSettled(jobs)
   if (!preparingClip || mine !== loading) return
   preparingClip = false
@@ -548,17 +569,23 @@ async function saveClip() {
   recorder.ondataavailable = (e) => chunks.push(e.data)
   recorder.onstop = () => {
     if (recorder.cancelled) return
+    clearInterval(recTimer)
     const a = document.createElement('a')
     a.href = URL.createObjectURL(new Blob(chunks, { type }))
     a.download = `directors-cut-${name}.${type.startsWith('video/mp4') ? 'mp4' : 'webm'}`
     a.click()
     setTimeout(() => URL.revokeObjectURL(a.href), 60_000)
     $('#clip').textContent = 'Save clip'
-    say('Clip saved to your downloads.')
+    recNote(`Saved ${a.download} to your Downloads folder.`)
   }
   clip = recorder
   recorder.start(1000)
-  say('Recording. Keep this tab in front until the show ends.')
+  $('#clip').textContent = '⏹ Stop & save'
+  const about = clock(show.scenes.flatMap(turnsOf).reduce((n, said) => n + readTime(said.say), 0))
+  const began = performance.now()
+  const tick = () => recNote(`● Recording ${clock((performance.now() - began) / 1000)} of about ${about}. Keep this tab in front. The video downloads when the show ends, or when you press Stop & save.`, true)
+  tick()
+  recTimer = setInterval(tick, 500)
   go(0, true)
 }
 
@@ -572,7 +599,7 @@ function toggle() {
     return controls()
   }
   if (playing) {
-    stopClip()
+    finishClip()
     playing = false
     held = true
     pausedAt = performance.now()
