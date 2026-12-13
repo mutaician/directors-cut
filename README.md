@@ -16,6 +16,7 @@ npm test
 ## In the show
 
 - **3D studio:** two anchors at a desk who lip-sync and turn to each other, with camera angles that change on each cut. Drag to look around; double-click to reset. Built with [TalkingHead](https://github.com/met4citizen/TalkingHead) and [HeadAudio](https://github.com/met4citizen/HeadAudio) (MIT). Avatar licences: [`public/avatars.md`](public/avatars.md), one of them non-commercial.
+- **Your cast:** choose who sits in each seat, or load your own [TalkingHead-ready](https://github.com/met4citizen/TalkingHead#readme) `.glb`. It stays in your browser. Voices match the avatar.
 - **Two in the booth:** a host and a sidekick talk it through, or pick one narrator.
 - **Styles:** sports, nature documentary, noir, movie trailer, plain English, or describe your own.
 - **Voices:** choose each commentator's voice.

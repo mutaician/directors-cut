@@ -45,8 +45,11 @@
             <option value="off">Off</option>
           </select>
         </label>
-        <label>Host <select id="voice-a"></select></label>
-        <label id="cohost">Co-host <select id="voice-b"></select></label>
+        <label>Host <select id="cast-a" aria-label="Host avatar"></select> <select id="voice-a" aria-label="Host voice"></select></label>
+        <span id="cast-b-label"><label>Co-host <select id="cast-b" aria-label="Co-host avatar"></select></label></span>
+        <label id="cohost"><select id="voice-b" aria-label="Co-host voice"></select></label>
+        <label title="Used when you load your own avatar file">Own avatar is a <select id="own-gender"><option value="f">woman</option><option value="m">man</option></select></label>
+        <input type="file" id="file" accept=".glb" hidden>
       </div>
       <p><span id="status">Tuning in…</span> <a id="source" target="_blank" rel="noopener" hidden>Watch the raw session</a></p>
     </section>

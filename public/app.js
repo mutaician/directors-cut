@@ -1,5 +1,6 @@
 import { buildShow, buildUpdate, clean, makeTitle, turnsOf } from './story.js'
-import { STYLES, DEFAULT_STYLE, OPENAI_VOICES, PARADEE_VOICES, CUSTOM_MAX } from './styles.js'
+import { STYLES, DEFAULT_STYLE, VOICES_BY_GENDER, PARADEE_VOICES, CUSTOM_MAX } from './styles.js'
+import { AVATARS, DEFAULT_CAST } from './cast.js'
 import { draw, W, H } from './render.js'
 import * as voice from './voice.js'
 
@@ -51,7 +52,7 @@ let studio = null // the 3D set, once loaded; until then the drawn hosts stand i
 async function openStudio() {
   try {
     const { createStudio } = await import('./studio.js')
-    studio = await createStudio((text) => text && !playing && say(text))
+    studio = await createStudio({ a: castFor('a'), b: castFor('b') }, (text) => text && !playing && say(text))
     say(title || 'Studio ready.')
     if (voice.audioContext()) hookLips()
   } catch (err) {
@@ -71,16 +72,30 @@ const saved = (key, fallback) => localStorage.getItem(key) ?? fallback
 const settings = () => ({ style: $('#style').value, custom: $('#custom').value.trim(), duo: $('#booth').value === 'duo' })
 const pickerEngine = () => ($('#voice').value === 'paradee' || !hasOpenAI ? 'paradee' : 'openai')
 
+const own = {} // the viewer's own avatar files, by seat: { url, gender }
+const chosen = (who) => {
+  const id = saved(`cast-${who}`, DEFAULT_CAST[who])
+  if (id === 'own' && own[who]) return 'own'
+  return AVATARS[id] ? id : DEFAULT_CAST[who]
+}
+const castFor = (who) => (chosen(who) === 'own' ? own[who] : chosen(who))
+const genderOf = (who) => (chosen(who) === 'own' ? own[who].gender : AVATARS[chosen(who)].gender)
+const voiceKey = (who) => `voice-${pickerEngine()}-${genderOf(who)}-${who}`
+
 function fillVoices() {
   const engine = pickerEngine()
-  const options = engine === 'openai' ? OPENAI_VOICES.map((v) => [v, v[0].toUpperCase() + v.slice(1)]) : Object.entries(PARADEE_VOICES)
   for (const who of ['a', 'b']) {
+    const ids = VOICES_BY_GENDER[engine][genderOf(who)]
     const select = $(`#voice-${who}`)
-    select.replaceChildren(new Option('Match the style', ''), ...options.map(([id, label]) => new Option(label, id)))
-    select.value = saved(`voice-${engine}-${who}`, '')
+    select.replaceChildren(new Option('Match the style', ''), ...ids.map((v) => new Option(PARADEE_VOICES[v] ?? v[0].toUpperCase() + v.slice(1), v)))
+    select.value = saved(voiceKey(who), '')
     if (select.selectedIndex < 0) select.value = ''
+    const cast = $(`#cast-${who}`)
+    if (own[who] && !cast.querySelector('[value="own"]')) cast.add(new Option('Your own', 'own'), cast.querySelector('[value="pick"]'))
+    cast.value = chosen(who)
   }
   $('#cohost').hidden = $('#booth').value !== 'duo'
+  $('#cast-b-label').hidden = $('#booth').value !== 'duo'
 }
 
 // OpenAI can only speak written lines; anything else falls to Paradee.
@@ -98,7 +113,7 @@ function lineFor(scene, said, engine) {
     say: said.say, sig: said.sig, kind: scene.kind,
     style: style === 'none' ? DEFAULT_STYLE : style,
     custom: style === 'custom' ? custom : '',
-    voice: voice.voiceFor(engine, said.who, picked, style, custom),
+    voice: voice.voiceFor(engine, said.who, picked, style, custom, said.who === 'agent' ? 'm' : genderOf(said.who)),
   }
 }
 
@@ -604,7 +619,55 @@ $('#studio').onchange = () => {
 const restartVoice = () => { held = false; voice.unlock(); token++; hush(); turn = 0; sceneStart = performance.now(); if (playing) speak(index, token) }
 $('#voice').onchange = () => { localStorage.setItem('engine', $('#voice').value); fillVoices(); restartVoice() }
 for (const who of ['a', 'b']) {
-  $(`#voice-${who}`).onchange = () => { localStorage.setItem(`voice-${pickerEngine()}-${who}`, $(`#voice-${who}`).value); restartVoice() }
+  $(`#voice-${who}`).onchange = () => { localStorage.setItem(voiceKey(who), $(`#voice-${who}`).value); restartVoice() }
+  for (const [id, a] of Object.entries(AVATARS)) $(`#cast-${who}`).add(new Option(a.label, id))
+  $(`#cast-${who}`).add(new Option('Your own file…', 'pick'))
+  $(`#cast-${who}`).onchange = () => {
+    const id = $(`#cast-${who}`).value
+    if (id !== 'pick') return seat(who, id)
+    fillVoices() // show the current choice until a file is picked
+    $('#file').dataset.who = who
+    $('#file').value = ''
+    $('#file').click()
+  }
+}
+
+async function seat(who, id, model) {
+  const before = chosen(who)
+  if (model) own[who] = model
+  localStorage.setItem(`cast-${who}`, id)
+  fillVoices()
+  restartVoice()
+  if (!studio) return
+  say('Changing seats…')
+  try {
+    await studio.sit(who, castFor(who))
+    say(title)
+  } catch (err) {
+    delete own[who]
+    localStorage.setItem(`cast-${who}`, before)
+    fillVoices()
+    say(`That avatar didn't load: ${err.message.slice(0, 100)}`)
+  }
+}
+
+// Your own avatar (a TalkingHead-ready .glb) stays in this browser: it is
+// never uploaded.
+$('#file').onchange = async () => {
+  const file = $('#file').files[0]
+  const who = $('#file').dataset.who
+  if (!file) return
+  const gender = $('#own-gender').value
+  const cache = await caches.open('avatars')
+  await cache.put(`/own-${who}`, new Response(file, { headers: { 'x-gender': gender } }))
+  seat(who, 'own', { url: URL.createObjectURL(file), gender })
+}
+
+async function restoreOwn() {
+  for (const who of ['a', 'b']) {
+    const kept = await caches.open('avatars').then((c) => c.match(`/own-${who}`)).catch(() => null)
+    if (kept) own[who] = { url: URL.createObjectURL(await kept.blob()), gender: kept.headers.get('x-gender') ?? 'f' }
+  }
 }
 
 function showCustom() {
@@ -651,7 +714,7 @@ addEventListener('keydown', (e) => {
 })
 
 requestAnimationFrame(frame)
-const ready = fetch('/api/voices').then((r) => r.json()).then((v) => {
+const ready = restoreOwn().then(() => fetch('/api/voices')).then((r) => r.json()).then((v) => {
   hasOpenAI = v.openai
   const option = $('#voice option[value="openai"]')
   option.disabled = !hasOpenAI

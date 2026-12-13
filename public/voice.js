@@ -49,11 +49,12 @@ async function openai({ say, kind, style, custom, voice, sig }) {
   return res.blob()
 }
 
-// Which voice speaks this turn: the viewer's pick, or the style's own.
-export function voiceFor(engine, who, picked, style, custom) {
+// Which voice speaks this turn: the viewer's pick, or the style's own for a
+// face of that gender.
+export function voiceFor(engine, who, picked, style, custom, gender = 'f') {
   const own = (resolveStyle(style, custom) ?? resolveStyle(DEFAULT_STYLE))[engine]
   if (who === 'agent') return engine === 'openai' ? 'echo' : 'am_puck' // the guest has its own voice
-  return picked || own[who === 'b' ? 1 : 0]
+  return picked || own[gender][who === 'b' ? 1 : 0]
 }
 
 export function prepare(engine, line) {

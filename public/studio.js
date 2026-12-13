@@ -6,14 +6,15 @@ import * as THREE from 'three'
 import { Reflector } from 'three/addons/objects/Reflector.js'
 import { TalkingHead } from 'talkinghead'
 import { HeadAudio } from 'https://cdn.jsdelivr.net/npm/@met4citizen/headaudio@1.1.0/dist/headaudio.min.mjs'
+import { AVATARS } from './cast.js'
 
 const LIPS = 'https://cdn.jsdelivr.net/npm/@met4citizen/headaudio@1.1.0/dist/'
 const W = 1280
 const H = 720
 const SEAT = 0.88 // how far each anchor sits from the middle
 const CAST = {
-  a: { url: 'avatars/brunette.glb', body: 'F', x: -SEAT, side: -1 },
-  b: { url: 'avatars/mpfb.glb', body: 'F', x: SEAT, side: 1 },
+  a: { x: -SEAT, side: -1 },
+  b: { x: SEAT, side: 1 },
 }
 const ease = (x) => 1 - (1 - Math.min(1, Math.max(0, x))) ** 3
 const mix = (a, b, k) => a + (b - a) * k
@@ -24,7 +25,7 @@ function box(w, h, d, color, extra = {}) {
   return mesh
 }
 
-// Words painted on a flat plane: the desk sign and the side screens.
+// Words painted on a flat plane: the side screens.
 function sign(width, height, w, h, paint) {
   const canvas = document.createElement('canvas')
   canvas.width = w
@@ -88,18 +89,21 @@ function buildSet(scene) {
     scene.add(screen)
   }
 
-  // A curved desk.
-  const top = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 1.75, 0.06, 80, 1, false, -0.78, 1.56), new THREE.MeshStandardMaterial({ color: '#8574c4', metalness: 0.6, roughness: 0.2 }))
-  top.position.set(0, 0.99, -0.96)
-  const front = new THREE.Mesh(new THREE.CylinderGeometry(1.68, 1.55, 0.92, 80, 1, true, -0.76, 1.52), new THREE.MeshStandardMaterial({ color: '#453573', metalness: 0.3, roughness: 0.35, side: THREE.DoubleSide }))
-  front.position.set(0, 0.5, -0.96)
-  const glow = new THREE.Mesh(new THREE.TorusGeometry(1.755, 0.01, 8, 80, 1.56), new THREE.MeshBasicMaterial({ color: '#ffb347' }))
-  glow.rotation.set(Math.PI / 2, 0, Math.PI / 2 - 0.78)
-  glow.position.set(0, 0.99, -0.96)
+  // A curved desk: a band in front of the anchors, never where they stand.
+  const [inner, outer, half, middle] = [3.45, 3.78, 0.41, -3.0]
+  const band = new THREE.Shape()
+  band.absarc(0, 0, outer, -Math.PI / 2 - half, -Math.PI / 2 + half, false)
+  band.absarc(0, 0, inner, -Math.PI / 2 + half, -Math.PI / 2 - half, true)
+  const top = new THREE.Mesh(new THREE.ExtrudeGeometry(band, { depth: 0.055, bevelEnabled: false, curveSegments: 64 }), new THREE.MeshStandardMaterial({ color: '#8574c4', metalness: 0.6, roughness: 0.2 }))
+  top.rotation.x = -Math.PI / 2
+  top.position.set(0, 0.945, middle)
+  const front = new THREE.Mesh(new THREE.CylinderGeometry(outer - 0.05, outer - 0.15, 0.95, 96, 1, true, -half + 0.01, half * 2 - 0.02), new THREE.MeshStandardMaterial({ color: '#453573', metalness: 0.3, roughness: 0.35, side: THREE.DoubleSide }))
+  front.position.set(0, 0.475, middle)
+  const glow = new THREE.Mesh(new THREE.TorusGeometry(outer, 0.01, 8, 96, half * 2), new THREE.MeshBasicMaterial({ color: '#ffb347' }))
+  glow.rotation.set(Math.PI / 2, 0, Math.PI / 2 - half)
+  glow.position.set(0, 0.975, middle)
   for (const mesh of [top, front]) mesh.castShadow = mesh.receiveShadow = true
-  const plate = sign(1.0, 0.156, 1024, 160, words([['DIRECTOR’S CUT', 92, '#f4ead5', 512, 112]]))
-  plate.position.set(0, 0.87, 0.765)
-  scene.add(top, front, glow, plate)
+  scene.add(top, front, glow)
 
   scene.add(new THREE.HemisphereLight('#cfd6ff', '#2a1a30', 1.2))
   const key = new THREE.SpotLight('#fff1e0', 26, 12, 0.6, 0.6)
@@ -131,7 +135,7 @@ function frameShot(shot, angle, s, duo) {
   }
   if (shot === 'wide') {
     const k = ease(s / 9)
-    const at = [duo ? 0 : -0.3, 1.25, 0]
+    const at = [duo ? 0 : -0.3, 1.08, 0]
     return [
       { at, r: 3.45 - 0.35 * k, yaw: 0.04, pitch: 0.07 },
       { at, r: 3.4, yaw: -0.55 + 0.35 * k, pitch: 0.1 },
@@ -150,7 +154,8 @@ function frameShot(shot, angle, s, duo) {
   return closeups[angle % (duo ? 3 : 2)]
 }
 
-export async function createStudio(onStatus = () => {}) {
+// `cast` names an avatar for each seat, or gives one: { url, gender }.
+export async function createStudio(cast, onStatus = () => {}) {
   const canvas = document.createElement('canvas')
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true })
   renderer.setPixelRatio(1)
@@ -176,14 +181,36 @@ export async function createStudio(onStatus = () => {}) {
   scene.add(frame, screen)
 
   const heads = {}
-  for (const [who, seat] of Object.entries(CAST)) {
-    onStatus(`Bringing in the anchors (${who === 'a' ? 1 : 2} of 2)…`)
+  // Models come in all sizes. Bring each to a person's height from its own
+  // skeleton, so any avatar file sits right at the desk.
+  function fit(head, gender) {
+    const bone = (name) => head.armature.getObjectByName(name)
+    for (let i = 0; i < 10; i++) head.animate(16) // settle into the idle pose
+    const height = (name) => {
+      head.armature.updateMatrixWorld(true)
+      return bone(name).getWorldPosition(new THREE.Vector3()).y
+    }
+    const [top, hips] = gender === 'm' ? [1.6, 0.54] : [1.54, 0.52] // head height, hips to head
+    const torso = height('Head') - height('Hips')
+    if (torso > 0.05) head.armature.scale.multiplyScalar(hips / torso)
+    head.armature.position.y += top - height('Head')
+  }
+  // Puts an avatar in a seat, replacing whoever was there.
+  async function sit(who, choice) {
+    const model = typeof choice === 'string' ? AVATARS[choice] : choice
     const head = new TalkingHead(document.createElement('div'), { avatarOnly: true, avatarOnlyCamera: camera, lipsyncModules: [] })
-    await head.showAvatar({ url: seat.url, body: seat.body, avatarMood: 'neutral' })
-    head.armature.position.set(seat.x, 0, 0)
+    const { url, gender, retarget, baseline } = model
+    await head.showAvatar({ url, body: gender === 'm' ? 'M' : 'F', avatarMood: 'neutral', ...(retarget && { retarget }), ...(baseline && { baseline }) })
+    if (heads[who]) scene.remove(heads[who].armature)
+    head.armature.position.set(CAST[who].x, 0, 0)
+    fit(head, gender)
     head.armature.traverse((part) => { if (part.isMesh) part.castShadow = part.receiveShadow = true })
     scene.add(head.armature)
     heads[who] = head
+  }
+  for (const [i, who] of Object.keys(CAST).entries()) {
+    onStatus(`Bringing in the anchors (${i + 1} of 2)…`)
+    await sit(who, cast[who])
   }
 
   // Lip-sync follows the audio itself, so it works with either voice engine.
@@ -193,11 +220,12 @@ export async function createStudio(onStatus = () => {}) {
     return (listening ??= (async () => {
       await audio.audioWorklet.addModule(`${LIPS}headworklet.min.mjs`)
       const made = {}
-      for (const [who, head] of Object.entries(heads)) {
+      for (const who of Object.keys(heads)) {
         const ear = new HeadAudio(audio, { parameterData: { vadGateActiveDb: -40, vadGateInactiveDb: -60 } })
         await ear.loadModel(`${LIPS}model-en-mixed.bin`)
-        ear.onvalue = (key, value) => Object.assign(head.mtAvatar[key] ?? {}, { newvalue: value, needsUpdate: true })
-        ear.onstarted = () => { head.lookAtCamera(1800); if (Math.random() < 0.6) head.speakWithHands() }
+        // Looked up each time: the seat can change hands.
+        ear.onvalue = (key, value) => Object.assign(heads[who].mtAvatar[key] ?? {}, { newvalue: value, needsUpdate: true })
+        ear.onstarted = () => { heads[who].lookAtCamera(1800); if (Math.random() < 0.6) heads[who].speakWithHands() }
         made[who] = ear
       }
       return (ears = made)
@@ -229,10 +257,13 @@ export async function createStudio(onStatus = () => {}) {
       ears?.[who].update(dt)
     }
     const view = frameShot(shot, angle, clock - cutAt, duo)
-    const yaw = view.yaw + look.yaw
+    const yaw = Math.min(1.35, Math.max(-1.35, view.yaw + look.yaw))
     const pitch = Math.min(0.75, Math.max(-0.08, view.pitch + look.pitch))
     aim.set(...view.at)
     camera.position.set(aim.x + view.r * Math.sin(yaw) * Math.cos(pitch), aim.y + view.r * Math.sin(pitch), aim.z + view.r * Math.cos(yaw) * Math.cos(pitch))
+    // Never through the back wall or the side screens.
+    camera.position.x = Math.min(2.5, Math.max(-2.5, camera.position.x))
+    camera.position.z = Math.max(0.65, camera.position.z)
     camera.lookAt(aim)
     motes.rotation.y = now / 40000
     motes.position.y = Math.sin(now / 3000) * 0.05
@@ -248,5 +279,5 @@ export async function createStudio(onStatus = () => {}) {
   const recentre = () => { look.yaw = look.pitch = 0 }
 
   onStatus('')
-  return { render, listen, orbit, recentre, wall: wall.getContext('2d') }
+  return { render, listen, orbit, recentre, sit, wall: wall.getContext('2d') }
 }
