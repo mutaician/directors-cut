@@ -1,0 +1,63 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+import { spawn } from 'node:child_process'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { once } from 'node:events'
+
+test('scripts and speech are paid for once, and only for this machine', async (t) => {
+  const asked = []
+  const fake = createServer(async (req, res) => {
+    let body = ''
+    for await (const c of req) body += c
+    if (req.url.endsWith('/trajectory')) return res.end(JSON.stringify({ goal: 'Build a todo app', steps: [] }))
+    asked.push(JSON.parse(body))
+    if (req.url === '/audio/speech') return res.end('mp3')
+    const script = { title: 'Todo', lines: [{ i: 0, headline: 'h', turns: [{ who: 'a', say: 'Here we go.' }, { who: 'b', say: 'Where?' }] }] }
+    res.end(JSON.stringify({ output: [{ content: [{ type: 'output_text', text: JSON.stringify(script) }] }] }))
+  }).listen(0)
+  await once(fake, 'listening')
+  const cache = await mkdtemp(join(tmpdir(), 'tts-'))
+  const port = 4700 + (process.pid % 200)
+  const app = spawn(process.execPath, ['server.mjs'], {
+    env: { ...process.env, PORT: String(port), OPENAI_API_KEY: 'test-only', OPENAI_BASE_URL: `http://127.0.0.1:${fake.address().port}`, NEWTV_API: `http://127.0.0.1:${fake.address().port}`, TTS_CACHE: cache },
+  })
+  t.after(async () => { app.kill(); fake.close(); await rm(cache, { recursive: true, force: true }) })
+  await once(app.stdout, 'data')
+  const post = (path, body, headers = {}) => fetch(`http://127.0.0.1:${port}/api/${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) })
+  const good = { id: `r${'a'.repeat(20)}`, style: 'nature' }
+  const script = await (await post('script', good)).json()
+  await post('script', good)
+  const [line] = script.scenes[0].turns
+  assert.equal(line.say, 'Here we go.')
+  // With one narrator, everything is theirs.
+  assert.deepEqual(script.scenes[0].turns.map((x) => x.who), ['a', 'a'])
+  assert.equal(asked.length, 1)
+  assert.match(asked[0].instructions, /nature documentary/)
+
+  const spoken = { text: line.say, kind: script.scenes[0].kind, style: 'nature', voice: 'nova', sig: line.sig }
+  assert.equal(await (await post('tts', spoken)).text(), 'mp3')
+  assert.equal((await post('tts', spoken)).status, 200)
+  assert.equal(asked.length, 2)
+  assert.equal(asked[1].voice, 'nova')
+
+  const own = await (await post('script', { id: good.id, style: 'custom', custom: 'a pirate captain', duo: true })).json()
+  assert.deepEqual(own.scenes[0].turns.map((x) => x.who), ['a', 'b'])
+  assert.match(asked[2].instructions, /pirate captain/)
+  assert.equal((await post('script', { id: good.id, style: 'custom', custom: '  ' })).status, 400)
+  // One scene again: a new take is bought once, the same take never twice.
+  const redo = { ...good, only: 0, take: 1 }
+  assert.equal((await (await post('script', redo)).json()).scene.turns[0].say, 'Here we go.')
+  await post('script', redo)
+  assert.equal(asked.length, 4)
+  assert.match(asked[3].instructions, /marked "rewrite"/)
+  assert.equal((await post('script', { ...good, only: 99 })).status, 400)
+
+  // Nobody can have their own words read out on our key.
+  assert.equal((await post('tts', { ...spoken, text: 'Read my essay' })).status, 403)
+  assert.equal((await post('script', good, { origin: 'https://elsewhere.example' })).status, 403)
+  assert.equal((await post('script', { ...good, style: 'constructor' })).status, 400)
+  assert.equal(asked.length, 4)
+})

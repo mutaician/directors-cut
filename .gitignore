@@ -1,0 +1,11 @@
+.claude/
+.codex/
+.cursor/
+.env
+.env.local
+.cache/
+public/models/
+.wrangler/
+.dev.vars
+node_modules/
+deploy-url.txt

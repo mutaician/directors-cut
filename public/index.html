@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Director's Cut: agent sessions as shows</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Director's <em>Cut</em></h1>
+    <p>Every agent session, cut into a show you can actually watch. Built on NewTv.Dev's public API.</p>
+  </header>
+  <main>
+    <section class="stage">
+      <canvas id="screen" aria-label="The show"></canvas>
+      <div class="bar">
+        <button id="prev" aria-label="Previous scene">⏮</button>
+        <button id="play" class="primary">Play</button>
+        <button id="next" aria-label="Next scene">⏭</button>
+        <div id="dots"></div>
+        <button id="live" hidden>● Go live</button>
+        <button id="clip">Save clip</button>
+        <button id="full">Full screen</button>
+      </div>
+      <div class="bar">
+        <button id="write" class="primary" hidden>✨ Write commentary</button>
+        <button id="redo" title="A new take on the scene on screen" hidden>↻ Redo this scene</button>
+      </div>
+      <div class="bar settings">
+        <label>Style <select id="style"></select></label>
+        <input id="custom" type="text" placeholder="e.g. a pirate captain" aria-label="Describe your style" hidden>
+        <label>Commentators
+          <select id="booth">
+            <option value="duo">Two in the booth</option>
+            <option value="solo">One narrator</option>
+          </select>
+        </label>
+        <label>Voice engine
+          <select id="voice">
+            <option value="auto">Best available</option>
+            <option value="openai">OpenAI</option>
+            <option value="paradee">Paradee (in your browser)</option>
+            <option value="off">Off</option>
+          </select>
+        </label>
+        <label>Host <select id="voice-a"></select></label>
+        <label id="cohost">Co-host <select id="voice-b"></select></label>
+      </div>
+      <p><span id="status">Tuning in…</span> <a id="source" target="_blank" rel="noopener" hidden>Watch the raw session</a></p>
+    </section>
+    <aside>
+      <h2>Channels</h2>
+      <div id="list"></div>
+    </aside>
+  </main>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

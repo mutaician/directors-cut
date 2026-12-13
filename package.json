@@ -1,0 +1,16 @@
+{
+  "name": "directors-cut",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server.mjs",
+    "test": "node --test",
+    "deploy": "wrangler deploy",
+    "model": "node scripts/fetch-model.mjs",
+    "predeploy": "npm run model",
+    "prestart": "npm run model"
+  },
+  "devDependencies": {
+    "wrangler": "^4.173.1"
+  }
+}

@@ -1,0 +1,47 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { buildShow, buildUpdate, findFights, makeTitle, clean } from '../public/story.js'
+
+const cmd = (command, ok, output = '', t = 0) => ({ type: 'command', text: `Run ${command}`, input: { command }, ok, output, t })
+
+test('a failure and the retry that fixes it become one fight', () => {
+  const steps = [cmd('npm test', false, 'Error: nope'), cmd('cat a.js', true), cmd('npm test', false, 'failed'), cmd('npm test', true, 'ok')]
+  assert.deepEqual(findFights(steps), [{ fail: 0, win: 3, attempts: 2 }])
+})
+
+test('an empty search is not drama', () => {
+  assert.deepEqual(findFights([cmd('grep foo src', false, '')]), [])
+})
+
+test('a raw prompt is replaced by a readable title', () => {
+  assert.equal(makeTitle({ goal: 'I have accepted iy', project: 'magical-library', steps: [] }), 'Magical Library')
+  const readme = { files: [{ path: 'README.md', diff: '+ # Calm Corner\n+ text' }] }
+  assert.equal(makeTitle({ goal: 'Coding session', project: 'x', steps: [readme] }), 'Calm Corner')
+})
+
+test('pasted tags, image markers and links are cleaned out', () => {
+  assert.equal(clean('Next: <pasted_content id="1">fix [Image #2] at https://a.b/c'), 'fix at a link')
+})
+
+test('a show opens, tells the fight in order and wraps', () => {
+  const show = buildShow({
+    id: 'r1', goal: 'Build a todo app', agent: { name: 'Claude Code' }, answer: 'It works. Done.',
+    steps: [{ type: 'milestone', text: 'Next: add a delete button please', t: 1 }, cmd('npm test', false, 'Error: x', 2), cmd('npm test', true, 'pass', 3)],
+  })
+  assert.deepEqual(show.scenes.map((s) => s.kind), ['open', 'ask', 'fail', 'win', 'finale'])
+  assert.equal(show.stats.comebacks, 1)
+})
+
+test('an empty session still makes a show', () => {
+  assert.equal(buildShow({ steps: [] }).scenes.length, 2)
+})
+
+test('a live update covers only what is new, then where things stand', () => {
+  const old = [cmd('npm test', false, 'Error: x', 1), cmd('npm test', true, 'pass', 2)]
+  const run = { live: true, steps: [...old, { type: 'milestone', text: 'Next: now add dark mode please', t: 3 }, cmd('npm run build', true, 'built', 4)] }
+  const scenes = buildUpdate(run, 2)
+  assert.deepEqual(scenes.map((s) => s.kind), ['ask', 'finale'])
+  assert.equal(scenes.at(-1).kicker, 'JUST NOW')
+  assert.equal(scenes.at(-1).stats, undefined)
+  assert.deepEqual(buildUpdate(run, 4), [])
+})

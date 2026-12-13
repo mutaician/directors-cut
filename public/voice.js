@@ -1,0 +1,108 @@
+// Narration: makes speech for a scene (OpenAI, or Paradee in the browser),
+// plays it, and reports how loud it is so the director's mouth can follow.
+import { resolveStyle, DEFAULT_STYLE } from './styles.js'
+import { speakable } from './story.js'
+
+const made = new Map() // everything that changes the sound -> Promise<Blob>
+
+let context
+let analyser
+let samples
+let source
+let tape // the same sound, as a stream a recorder can take
+let finish
+let worker
+const waiting = new Map()
+let nextId = 0
+
+function paradee(line) {
+  if (!worker) {
+    worker = new Worker('paradee.js', { type: 'module' })
+    const fail = (why) => {
+      for (const job of waiting.values()) job.reject(why)
+      waiting.clear()
+      // A runtime that failed to load stays broken: start fresh next time.
+      worker?.terminate()
+      worker = undefined
+    }
+    worker.onmessage = ({ data }) => {
+      if (data.error) return fail(new Error(data.error.slice(0, 120))) // say what really broke
+      waiting.get(data.id)?.resolve(data.audio)
+      waiting.delete(data.id)
+    }
+    worker.onerror = () => fail(new Error('the voice model could not start'))
+  }
+  return new Promise((resolve, reject) => {
+    const id = ++nextId
+    waiting.set(id, { resolve, reject })
+    worker.postMessage({ id, text: speakable(line.say), voice: line.voice })
+  })
+}
+
+// The server only speaks lines it signed when it wrote the script.
+async function openai({ say, kind, style, custom, voice, sig }) {
+  const res = await fetch('/api/tts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: speakable(say), kind, style, custom, voice, sig }) })
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? `voice failed (${res.status})`)
+  return res.blob()
+}
+
+// Which voice speaks this turn: the viewer's pick, or the style's own.
+export function voiceFor(engine, who, picked, style, custom) {
+  const own = (resolveStyle(style, custom) ?? resolveStyle(DEFAULT_STYLE))[engine]
+  return picked || own[who === 'b' ? 1 : 0]
+}
+
+export function prepare(engine, line) {
+  const key = JSON.stringify([engine, line.voice, line.style, line.custom, line.kind, line.say])
+  if (!made.has(key)) {
+    const job = (engine === 'openai' ? openai : paradee)(line)
+    job.catch(() => made.delete(key))
+    made.set(key, job)
+  }
+  return made.get(key)
+}
+
+// Call from a click: browsers only allow sound after one.
+export function unlock() {
+  if (!context) {
+    context = new AudioContext()
+    analyser = context.createAnalyser()
+    analyser.fftSize = 256
+    samples = new Uint8Array(analyser.fftSize)
+    tape = context.createMediaStreamDestination()
+    analyser.connect(context.destination)
+    analyser.connect(tape)
+  }
+  context.resume()
+}
+
+export const recording = () => tape.stream
+
+export function stop() {
+  if (source) { source.onended = null; source.stop(); source = undefined }
+  finish?.()
+}
+
+// Resolves when the line has been said, or cut off.
+export async function play(blob, stillWanted) {
+  const buffer = await context.decodeAudioData(await blob.arrayBuffer())
+  if (!stillWanted()) return
+  stop()
+  source = context.createBufferSource()
+  source.buffer = buffer
+  source.connect(analyser)
+  await new Promise((resolve) => {
+    finish = resolve
+    source.onended = () => { source = undefined; resolve() }
+    source.start()
+  })
+}
+
+// 0 (silent) to 1 (loud).
+export function level() {
+  if (!source) return 0
+  analyser.getByteTimeDomainData(samples)
+  let sum = 0
+  for (const s of samples) sum += (s - 128) ** 2
+  return Math.min(1, Math.sqrt(sum / samples.length) / 38)
+}

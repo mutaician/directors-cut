@@ -1,0 +1,595 @@
+import { buildShow, buildUpdate, clean, makeTitle, turnsOf } from './story.js'
+import { STYLES, DEFAULT_STYLE, OPENAI_VOICES, PARADEE_VOICES, CUSTOM_MAX } from './styles.js'
+import { draw, W, H } from './render.js'
+import * as voice from './voice.js'
+
+const $ = (s) => document.querySelector(s)
+const canvas = $('#screen')
+const ctx = canvas.getContext('2d')
+canvas.width = W
+canvas.height = H
+
+const api = async (path) => {
+  const res = await fetch(`/api/nt?path=${encodeURIComponent(path)}`)
+  if (!res.ok) throw new Error(`NewTv.Dev answered ${res.status}`)
+  return res.json()
+}
+const post = async (path, body) => {
+  const res = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  const answer = await res.json()
+  if (!res.ok) throw new Error(answer.error ?? res.status)
+  return answer
+}
+
+let show = null
+let runId = ''
+let title = ''
+let index = 0
+let turn = 0 // whose line in the scene
+let sceneStart = 0
+let playing = false
+let pausedAt = 0
+let token = 0 // cancels the voice of a scene we have left
+let speech = 'off' // off | waiting | speaking | done
+let spokenAt = 0
+let loading = 0 // ignores answers for a show we have left
+let writing = false
+let written = false // the show on screen has AI commentary
+let take = 0 // goes up when a new version is asked for
+let wantsPlay = false // Play was pressed before the script arrived
+let hasOpenAI = false
+
+const say = (text) => { $('#status').textContent = text }
+
+// ---------- settings ----------
+
+const saved = (key, fallback) => localStorage.getItem(key) ?? fallback
+const settings = () => ({ style: $('#style').value, custom: $('#custom').value.trim(), duo: $('#booth').value === 'duo' })
+const pickerEngine = () => ($('#voice').value === 'paradee' || !hasOpenAI ? 'paradee' : 'openai')
+
+function fillVoices() {
+  const engine = pickerEngine()
+  const options = engine === 'openai' ? OPENAI_VOICES.map((v) => [v, v[0].toUpperCase() + v.slice(1)]) : Object.entries(PARADEE_VOICES)
+  for (const who of ['a', 'b']) {
+    const select = $(`#voice-${who}`)
+    select.replaceChildren(new Option('Match the style', ''), ...options.map(([id, label]) => new Option(label, id)))
+    select.value = saved(`voice-${engine}-${who}`, '')
+    if (select.selectedIndex < 0) select.value = ''
+  }
+  $('#cohost').hidden = $('#booth').value !== 'duo'
+}
+
+// OpenAI can only speak written lines; anything else falls to Paradee.
+const engineFor = (line) => {
+  const chosen = $('#voice').value
+  if (chosen === 'off' || chosen === 'paradee') return chosen
+  return line.sig ? 'openai' : 'paradee'
+}
+
+// Everything the voice needs for one turn of one scene.
+function lineFor(scene, said, engine) {
+  const { style, custom } = settings()
+  const picked = engine === pickerEngine() ? $(`#voice-${said.who}`).value : ''
+  return {
+    say: said.say, sig: said.sig, kind: scene.kind,
+    style: style === 'none' ? DEFAULT_STYLE : style,
+    custom: style === 'custom' ? custom : '',
+    voice: voice.voiceFor(engine, said.who, picked, style, custom),
+  }
+}
+
+function prepareScene(scene, only) {
+  return turnsOf(scene).map((said) => {
+    const engine = engineFor(said)
+    if (engine === 'off' || (only && engine !== only)) return null
+    const job = voice.prepare(engine, lineFor(scene, said, engine))
+    job.catch(() => {})
+    return job
+  })
+}
+
+// ---------- playing ----------
+
+function hush() {
+  voice.stop()
+  speech = 'off'
+}
+
+async function speak(i, mine) {
+  const scene = show.scenes[i]
+  const turns = turnsOf(scene)
+  if ($('#voice').value === 'off') return
+  const current = () => mine === token
+  speech = 'waiting'
+  try {
+    for (let k = 0; k < turns.length; k++) {
+      let engine = engineFor(turns[k])
+      const blob = await voice.prepare(engine, lineFor(scene, turns[k], engine)).catch((err) => {
+        if (engine !== 'openai') throw err
+        engine = 'paradee' // OpenAI is unavailable or today's limit is used up
+        return voice.prepare(engine, lineFor(scene, turns[k], engine))
+      })
+      if (!current()) return
+      turn = k
+      speech = 'speaking'
+      say(clip?.state === 'recording' ? 'Recording. Keep this tab in front until the show ends.' : title)
+      // Have the next scene ready before it is needed, and no further.
+      if (k === 0 && show.scenes[i + 1]) prepareScene(show.scenes[i + 1])
+      await voice.play(blob, current)
+      if (!current()) return
+      speech = 'waiting'
+      await new Promise((r) => setTimeout(r, 160))
+      if (!current()) return
+    }
+  } catch (err) {
+    if (!current()) return
+    say(`No voice (${err.message}). Captions carry on.`)
+  }
+  speech = 'done'
+  spokenAt = performance.now()
+}
+
+function go(i, andPlay = playing) {
+  if (!show) return
+  if (wantsPlay && !writing) { wantsPlay = false; andPlay = true }
+  index = Math.max(0, Math.min(show.scenes.length - 1, i))
+  turn = 0
+  sceneStart = performance.now()
+  pausedAt = andPlay ? 0 : sceneStart + 4000 // a paused scene shows fully drawn
+  playing = andPlay
+  token++
+  hush()
+  if (playing) speak(index, token)
+  controls()
+}
+
+const atEnd = () => show && index === show.scenes.length - 1
+
+function controls() {
+  $('#play').textContent = wantsPlay ? 'Starting…' : playing ? 'Pause' : atEnd() ? 'Watch again' : 'Play'
+  for (const [i, dot] of [...$('#dots').children].entries()) {
+    dot.classList.toggle('on', i === index)
+    dot.classList.toggle('seen', i < index)
+  }
+}
+
+// How long a line takes to read, when nothing says it aloud.
+const readTime = (text) => Math.max(2.5, text.split(' ').length * 0.34 + 0.8)
+
+// Which turn is showing at `t` seconds into an unvoiced scene.
+function turnAt(turns, t) {
+  let end = 0
+  const k = turns.findIndex((said) => (end += readTime(said.say)) > t)
+  return k < 0 ? turns.length - 1 : k
+}
+
+// With a voice the scene lasts as long as its lines; without one, by reading time.
+function sceneOver(t, now) {
+  if (speech === 'off') return t > Math.max(5.5, turnsOf(show.scenes[index]).reduce((n, said) => n + readTime(said.say), 0))
+  if (speech === 'done') return t > 3.5 && now - spokenAt > 600
+  return t > 150 // a voice that never arrives must not freeze the show
+}
+
+function frame(now) {
+  if (show) {
+    const t = Math.max(0, ((playing ? now : pausedAt) - sceneStart) / 1000)
+    const scene = show.scenes[index]
+    const turns = turnsOf(scene)
+    if (speech === 'off') turn = playing ? turnAt(turns, t) : 0
+    const said = turns[Math.min(turn, turns.length - 1)]
+    const note = wantsPlay ? '● WRITING THE SCRIPT' : playing && speech === 'waiting' && t > 0.8 ? '● WARMING UP THE VOICE' : ''
+    draw(ctx, show, index, t, { mouth: voice.level(), who: said.who, caption: said.say, duo: $('#booth').value === 'duo', note })
+    if (playing && sceneOver(t, now)) {
+      if (!atEnd()) go(index + 1)
+      else {
+        playing = false
+        pausedAt = now
+        hush()
+        controls()
+        ended()
+      }
+    }
+  }
+  requestAnimationFrame(frame)
+}
+
+// ---------- loading a session ----------
+
+function dots() {
+  $('#dots').replaceChildren(...show.scenes.map((scene, i) => {
+    const b = document.createElement('button')
+    b.className = scene.kind
+    b.title = scene.kicker
+    b.setAttribute('aria-label', `Scene ${i + 1}: ${scene.kicker}`)
+    b.onclick = () => go(i)
+    return b
+  }))
+  controls()
+}
+
+const heading = () => `${show.title} · ${show.agent} · ${show.stats.steps} steps`
+
+// Paradee is free, so its lines are made ahead. Nothing paid is made until it
+// is asked for.
+function warm() {
+  show.scenes.forEach((scene) => prepareScene(scene, 'paradee'))
+}
+
+// ---------- AI commentary: only when a button is pressed ----------
+
+const aiAvailable = () => hasOpenAI && $('#style').value !== 'none'
+const scriptKey = () => {
+  const { style, custom, duo } = settings()
+  return `script:${JSON.stringify([runId, style, style === 'custom' ? custom : '', duo])}`
+}
+
+// Written shows are kept in this browser, so coming back to one costs nothing.
+function keepScript() {
+  if (!written) return
+  const value = JSON.stringify({ scenes: show.scenes, title: show.title, upto: show.upto, take })
+  try {
+    localStorage.setItem(scriptKey(), value)
+  } catch {
+    Object.keys(localStorage).filter((k) => k.startsWith('script:')).forEach((k) => localStorage.removeItem(k))
+  }
+}
+
+function recall() {
+  take = 0
+  written = false
+  if (!aiAvailable()) return
+  const kept = JSON.parse(localStorage.getItem(scriptKey()) ?? 'null')
+  if (!kept) return
+  show.scenes = kept.scenes
+  show.title = kept.title
+  show.stats.steps = show.upto = kept.upto
+  take = kept.take
+  written = true
+}
+
+function aiButtons() {
+  $('#write').hidden = $('#redo').hidden = !aiAvailable()
+  $('#write').textContent = writing ? 'Writing…' : written ? '✨ Rewrite all' : '✨ Write commentary'
+  $('#write').classList.toggle('primary', !written)
+  $('#write').disabled = $('#redo').disabled = writing || !show
+}
+
+// Puts a show on screen: a kept script if there is one, else the free quick one.
+function present(run) {
+  show = buildShow(run)
+  show.upto = run.steps?.length ?? 0
+  show.scenes.forEach((scene, i) => { scene.batch = { after: 0, upto: show.upto, i } })
+  show.run = run
+  recall()
+  title = heading()
+  say(title)
+  dots()
+  aiButtons()
+  go(0, false)
+  warm()
+}
+
+async function writeScript() {
+  const { style, custom, duo } = settings()
+  if (!show || writing || !aiAvailable()) return
+  if (style === 'custom' && !custom) return say('Describe your style first.')
+  const mine = loading
+  writing = true
+  aiButtons()
+  say(`Writing the script: ${style === 'custom' ? custom : STYLES[style].label}…`)
+  try {
+    const next = written ? take + 1 : 0
+    const answer = await post('/api/script', { id: runId, style, custom, duo, take: next })
+    if (mine !== loading || !answer.scenes.length) return
+    stopLive()
+    take = next
+    written = true
+    show.scenes = answer.scenes
+    show.title = answer.title
+    show.stats.steps = show.upto = answer.upto
+    title = heading()
+    say(title)
+    dots()
+    keepScript()
+    const start = playing || wantsPlay
+    wantsPlay = false
+    go(0, start)
+  } catch (err) {
+    if (mine === loading) say(`No AI script (${err.message}).`)
+  } finally {
+    if (mine === loading) {
+      writing = false
+      aiButtons()
+      if (wantsPlay) { wantsPlay = false; go(0, true) }
+    }
+  }
+}
+
+// A fresh take on the scene on screen, and nothing else.
+async function redoScene() {
+  const { style, custom, duo } = settings()
+  if (!show || writing || !aiAvailable()) return
+  const mine = loading
+  const at = index
+  const { batch } = show.scenes[at]
+  writing = true
+  aiButtons()
+  say('Writing a new take on this scene…')
+  try {
+    const { scene } = await post('/api/script', { id: runId, style, custom, duo, after: batch.after, upto: batch.upto, only: batch.i, take: ++take })
+    if (mine !== loading) return
+    show.scenes[at] = scene
+    written = true
+    say(title)
+    dots()
+    keepScript()
+    if (index === at) go(at, playing)
+  } catch (err) {
+    if (mine === loading) say(`Couldn't redo that scene (${err.message}).`)
+  } finally {
+    if (mine === loading) { writing = false; aiButtons() }
+  }
+}
+
+async function load(id) {
+  if (!id) return
+  stopClip()
+  stopLive()
+  hush()
+  token++
+  const mine = ++loading
+  runId = id
+  playing = false
+  writing = false
+  wantsPlay = false
+  show = null
+  ctx.fillStyle = '#0b0910'
+  ctx.fillRect(0, 0, W, H)
+  say('Cutting the footage…')
+  try {
+    const run = await api(`/runs/${id}/trajectory`)
+    await ready
+    if (mine !== loading) return
+    $('#source').href = `https://newtv.dev/#/watch/${id}`
+    $('#source').hidden = false
+    $('#live').hidden = !run.live
+    history.replaceState(null, '', `?run=${id}`)
+    for (const li of document.querySelectorAll('#list button')) li.classList.toggle('on', li.dataset.id === id)
+    present(run)
+  } catch (err) {
+    say(`Couldn't load that session: ${err.message}`)
+  }
+}
+
+async function channels() {
+  const [live, past] = await Promise.all([api('/live'), api('/runs')])
+  const seen = new Map()
+  for (const r of live.live ?? []) seen.set(r.id, { ...r, live: true })
+  for (const r of past.runs ?? []) if (!seen.has(r.id)) seen.set(r.id, r)
+  const runs = [...seen.values()]
+    .filter((r) => r.stepCount >= 4)
+    .sort((a, b) => !!b.live - !!a.live || b.stepCount - a.stepCount)
+  $('#list').replaceChildren(...runs.map((r) => {
+    const b = document.createElement('button')
+    b.dataset.id = r.id
+    const name = document.createElement('strong')
+    name.textContent = makeTitle(r)
+    const meta = document.createElement('span')
+    meta.textContent = `${r.live ? '● LIVE · ' : ''}${clean(r.agent?.name ?? 'agent', 20)} · ${r.stepCount} steps`
+    meta.classList.toggle('live', !!r.live)
+    b.append(name, meta)
+    b.onclick = () => load(r.id)
+    return b
+  }))
+  return runs
+}
+
+// ---------- following a live session ----------
+
+const LIVE_EVERY = 30_000
+let liveTimer
+let checking = false
+
+function stopLive() {
+  clearInterval(liveTimer)
+  liveTimer = undefined
+  $('#live').classList.remove('active')
+  $('#live').textContent = '● Go live'
+}
+
+async function checkLive() {
+  if (checking || !show) return
+  checking = true
+  const mine = loading
+  try {
+    const run = await api(`/runs/${runId}/trajectory`)
+    const fresh = (run.steps?.length ?? 0) - show.upto
+    if (mine !== loading || !liveTimer || (run.live && fresh < 3)) return
+    let scenes = buildUpdate(run, show.upto)
+    let upto = run.steps?.length ?? show.upto
+    // A quiet stretch isn't worth paying for: let it build up into a moment.
+    if (run.live && written && scenes.length < 2) return
+    const { style, custom, duo } = settings()
+    scenes.forEach((scene, i) => { scene.batch = { after: show.upto, upto, i } })
+    if (scenes.length && written && aiAvailable()) {
+      try {
+        const answer = await post('/api/script', { id: runId, style, custom, duo, after: show.upto, upto, take })
+        scenes = answer.scenes
+        upto = answer.upto
+      } catch (err) {
+        say(`Live, without AI commentary (${err.message}).`)
+      }
+    }
+    if (mine !== loading || !liveTimer) return
+    const first = show.scenes.length
+    show.scenes.push(...scenes)
+    show.upto = upto
+    show.stats.steps = upto
+    title = heading()
+    const waitingAtEnd = !playing && index === first - 1
+    dots()
+    keepScript()
+    if (scenes.length) {
+      scenes.forEach((s) => prepareScene(s, 'paradee'))
+      if (waitingAtEnd) go(first, true)
+    }
+    if (!run.live) { stopLive(); say(`${title} · the session has ended`) }
+  } catch (err) {
+    say(`Lost the live feed for a moment (${err.message}).`)
+  } finally {
+    checking = false
+  }
+}
+
+function ended() {
+  if (liveTimer) say('Live: waiting for the agent’s next move…')
+  if (clip?.state === 'recording') setTimeout(() => clip?.state === 'recording' && clip.stop(), 700)
+}
+
+$('#live').onclick = () => {
+  if (liveTimer) { stopLive(); return say(title) }
+  voice.unlock()
+  liveTimer = setInterval(checkLive, LIVE_EVERY)
+  $('#live').classList.add('active')
+  $('#live').textContent = '● Live'
+  if (!playing) go(show.scenes.length - 1, true)
+  checkLive()
+}
+
+// ---------- saving a clip ----------
+
+let clip
+let preparingClip = false
+
+function stopClip() {
+  preparingClip = false
+  if (clip?.state === 'recording') { clip.cancelled = true; clip.stop() }
+  $('#clip').textContent = 'Save clip'
+}
+
+async function saveClip() {
+  if (clip?.state === 'recording' || preparingClip) { stopClip(); go(index, false); return say('Clip cancelled.') }
+  if (!show || writing) return say('Wait for the script, then save the clip.')
+  voice.unlock()
+  stopLive()
+  go(0, false)
+  preparingClip = true
+  $('#clip').textContent = 'Cancel clip'
+  const mine = loading
+  // Make every line first, so the recording has no gaps.
+  const jobs = show.scenes.flatMap((s) => prepareScene(s)).filter(Boolean)
+  let made = 0
+  jobs.forEach((job) => job.then(() => preparingClip && say(`Preparing voices ${++made}/${jobs.length}…`), () => {}))
+  await Promise.allSettled(jobs)
+  if (!preparingClip || mine !== loading) return
+  preparingClip = false
+  const type = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/webm;codecs=vp9,opus', 'video/webm'].find((t) => MediaRecorder.isTypeSupported(t))
+  const stream = new MediaStream([...canvas.captureStream(30).getVideoTracks(), ...voice.recording().getAudioTracks()])
+  const recorder = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 5_000_000 })
+  const chunks = []
+  const name = show.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40)
+  recorder.ondataavailable = (e) => chunks.push(e.data)
+  recorder.onstop = () => {
+    if (recorder.cancelled) return
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(new Blob(chunks, { type }))
+    a.download = `directors-cut-${name}.${type.startsWith('video/mp4') ? 'mp4' : 'webm'}`
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 60_000)
+    $('#clip').textContent = 'Save clip'
+    say('Clip saved to your downloads.')
+  }
+  clip = recorder
+  recorder.start(1000)
+  say('Recording. Keep this tab in front until the show ends.')
+  go(0, true)
+}
+
+// ---------- controls ----------
+
+function toggle() {
+  voice.unlock()
+  if (!show || writing) {
+    // Still loading or writing: remember the press and start when it lands.
+    wantsPlay = !wantsPlay
+    return controls()
+  }
+  if (playing) {
+    stopClip()
+    playing = false
+    pausedAt = performance.now()
+    token++
+    hush()
+    controls()
+  } else go(atEnd() ? 0 : index, true)
+}
+
+$('#play').onclick = toggle
+canvas.onclick = toggle
+$('#prev').onclick = () => go(index - 1)
+$('#next').onclick = () => go(index + 1)
+$('#clip').onclick = saveClip
+$('#full').onclick = () => canvas.requestFullscreen()
+
+const restartVoice = () => { voice.unlock(); token++; hush(); turn = 0; sceneStart = performance.now(); if (playing) speak(index, token) }
+$('#voice').onchange = () => { localStorage.setItem('engine', $('#voice').value); fillVoices(); restartVoice() }
+for (const who of ['a', 'b']) {
+  $(`#voice-${who}`).onchange = () => { localStorage.setItem(`voice-${pickerEngine()}-${who}`, $(`#voice-${who}`).value); restartVoice() }
+}
+
+function showCustom() {
+  $('#custom').hidden = $('#style').value !== 'custom'
+}
+// Changing a setting never spends: it shows a kept script or the free one.
+function apply() {
+  localStorage.setItem('style', $('#style').value)
+  localStorage.setItem('custom', $('#custom').value)
+  localStorage.setItem('booth', $('#booth').value)
+  showCustom()
+  fillVoices()
+  if (!show) return
+  stopClip()
+  stopLive()
+  present(show.run)
+  if (aiAvailable() && !written) say('Press “Write commentary” to hear it in this style.')
+}
+$('#style').onchange = () => {
+  apply()
+  if ($('#style').value === 'custom') $('#custom').focus()
+}
+$('#custom').onchange = apply
+$('#booth').onchange = apply
+$('#write').onclick = writeScript
+$('#redo').onclick = redoScene
+
+for (const [id, s] of Object.entries(STYLES)) $('#style').add(new Option(s.label, id))
+$('#style').add(new Option('Your own…', 'custom'))
+$('#style').add(new Option('Quick (no AI)', 'none'))
+$('#style').value = saved('style', DEFAULT_STYLE)
+$('#custom').maxLength = CUSTOM_MAX
+$('#custom').value = saved('custom', '')
+$('#booth').value = saved('booth', 'duo')
+$('#voice').value = saved('engine', 'auto')
+if ($('#voice').selectedIndex < 0) $('#voice').value = 'auto'
+showCustom()
+
+addEventListener('keydown', (e) => {
+  if (e.target.closest('input, select') || (e.target.closest('button') && e.key === ' ')) return
+  if (e.key === ' ') { e.preventDefault(); toggle() }
+  if (e.key === 'ArrowRight') go(index + 1)
+  if (e.key === 'ArrowLeft') go(index - 1)
+})
+
+requestAnimationFrame(frame)
+const ready = fetch('/api/voices').then((r) => r.json()).then((v) => {
+  hasOpenAI = v.openai
+  const option = $('#voice option[value="openai"]')
+  option.disabled = !hasOpenAI
+  if (!hasOpenAI) option.textContent = 'OpenAI (no key set)'
+  $('#style').disabled = $('#booth').disabled = !hasOpenAI
+  fillVoices()
+}).catch(() => fillVoices())
+const wanted = new URLSearchParams(location.search).get('run')
+channels()
+  .then((runs) => load(wanted ?? runs[0]?.id))
+  .catch((err) => say(`Couldn't reach NewTv.Dev: ${err.message}`))
