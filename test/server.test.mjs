@@ -17,7 +17,7 @@ test('scripts and speech are paid for once, and only for this machine', async (t
     if (req.url === '/audio/transcriptions') { asked.push({ file: body }); return res.end(JSON.stringify({ text: ' Did the tests pass? ' })) }
     asked.push(JSON.parse(body))
     if (asked.at(-1).text?.format?.name === 'call') {
-      const answer = { caption: 'Did the tests pass?', fact: '', turns: [{ who: 'a', say: 'Good question, caller.', shot: 'wide', interrupts: false }] }
+      const answer = { caption: 'Did the tests pass?', fact: '', turns: [{ who: 'a', say: 'Good question, caller.', shot: 'wide', interrupts: false }, { who: 'agent', say: 'I ran them.', shot: 'wide', interrupts: false }] }
       return res.end(JSON.stringify({ output: [{ content: [{ type: 'output_text', text: JSON.stringify(answer) }] }] }))
     }
     if (req.url === '/audio/speech') return res.end('mp3')
@@ -87,6 +87,10 @@ test('scripts and speech are paid for once, and only for this machine', async (t
   const spokenCall = await (await post('ask', { ...good, audio: Buffer.alloc(9000, 1).toString('base64'), mime: 'audio/webm' })).json()
   assert.equal(spokenCall.heard, 'Did the tests pass?')
   assert.match(asked.at(-2).file, /gpt-4o-mini-transcribe/)
+  assert.equal(typed.scene.turns[1].who, 'a') // the anchors never speak as the agent
+  const direct = await (await post('ask', { ...good, question: 'What happened?', to: 'agent' })).json()
+  assert.deepEqual([direct.scene.kicker, direct.scene.turns[1].who], ['ASK THE AGENT', 'agent'])
+  assert.match(asked.at(-1).instructions, /asked for the agent itself/)
   assert.equal((await post('ask', { ...good, question: '  ' })).status, 400)
   assert.equal((await post('ask', { ...good, question: 'hi' }, { origin: 'https://elsewhere.example' })).status, 403)
 
@@ -94,5 +98,5 @@ test('scripts and speech are paid for once, and only for this machine', async (t
   assert.equal((await post('tts', { ...spoken, text: 'Read my essay' })).status, 403)
   assert.equal((await post('script', good, { origin: 'https://elsewhere.example' })).status, 403)
   assert.equal((await post('script', { ...good, style: 'constructor' })).status, 400)
-  assert.equal(asked.length, 8) // the four scripts and lines above, then the two calls
+  assert.equal(asked.length, 9) // the four scripts and lines above, then the three calls
 })

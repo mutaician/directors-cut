@@ -33,6 +33,16 @@ function wrap(ctx, text, max, maxLines) {
   return lines
 }
 
+// A long line of speech gets smaller type rather than being cut off.
+function captionLines(ctx, text, max, size) {
+  for (const px of [size, size - 2, size - 4]) {
+    ctx.font = `${px}px ${SANS}`
+    const lines = wrap(ctx, text, max, 3)
+    if (lines.length <= 2) return lines
+  }
+  return wrap(ctx, text, max, 2)
+}
+
 function backdrop(ctx, scene, t) {
   const [base, glow] = TONE[scene.kind]
   ctx.fillStyle = base
@@ -200,6 +210,10 @@ function guest(ctx, x, y, t, mouth) {
   ctx.fillStyle = '#3ddc97'
   ctx.font = `800 16px ${SANS}`
   ctx.fillText('● THE AGENT · LIVE LINK', x + 18, y + 30)
+  ctx.font = `600 12px ${SANS}`
+  ctx.textAlign = 'center'
+  ctx.fillText('voiced by AI from the recording', x + 150, y + 212)
+  ctx.textAlign = 'left'
   for (const dx of [105, 195]) ctx.fillRect(x + dx - 16, y + 76, 32, t % 2.9 < 0.12 ? 4 : 28)
   for (let i = 0; i < 9; i++) {
     const h = 6 + mouth * 62 * Math.abs(Math.sin(t * 11 + i * 1.3))
@@ -304,8 +318,7 @@ function chrome(ctx, show, scene, now) {
   ctx.font = `800 14px ${SANS}`
   ctx.fillText(now.names?.[now.who] || (NAMES[now.who] ?? ''), 48, H - 56)
   ctx.fillStyle = now.who === 'a' ? '#fff' : color
-  ctx.font = `23px ${SANS}`
-  wrap(ctx, now.caption, W - 120, 2).forEach((line, i) => ctx.fillText(line, 48, H - 32 + i * 26))
+  captionLines(ctx, now.caption, W - 100, 23).forEach((line, i) => ctx.fillText(line, 48, H - 32 + i * 26))
 }
 
 // The broadcast as seen through the studio cameras.
@@ -490,8 +503,7 @@ export function draw(ctx, show, index, t, now) {
   ctx.fillStyle = color
   ctx.fillRect(0, H - 78, W, 3)
   ctx.fillStyle = now.who === 'a' ? '#fff' : color
-  ctx.font = `25px ${SANS}`
-  const caption = wrap(ctx, now.caption, W - 140, 2)
+  const caption = captionLines(ctx, now.caption, W - 100, 25)
   caption.forEach((line, i) => ctx.fillText(line, 48, H - (caption.length === 1 ? 30 : 45) + i * 30))
   ctx.restore()
 }

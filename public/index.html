@@ -16,10 +16,11 @@
       <canvas id="screen" aria-label="The show"></canvas>
       <p id="rec" role="status" hidden></p>
       <form id="phone" hidden>
+        <select id="to" aria-label="Who to ask"><option value="">Ask the anchors</option><option value="agent">Ask the agent</option></select>
         <input id="question" type="text" maxlength="300" autocomplete="off" placeholder="Ask about this session, e.g. why did the tests fail?" aria-label="Your question">
         <button class="primary">Ask</button>
         <button type="button" id="mic">🎙 Speak</button>
-        <p id="line" role="status">What you type or say is sent to OpenAI to be answered.</p>
+        <p id="line" role="status">What you type or say is sent to OpenAI to be answered. “The agent” is voiced by AI from the recording.</p>
       </form>
       <div class="bar">
         <button id="prev" aria-label="Previous scene">⏮</button>

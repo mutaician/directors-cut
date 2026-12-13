@@ -741,16 +741,17 @@ let mic // the recorder, while the viewer is speaking
 
 const tell = (text) => { $('#line').textContent = text }
 
-// Puts the question to the anchors and cuts to their answer.
+// Puts the question to the anchors, or to the agent, and cuts to the answer.
 async function callIn(what) {
   if (!show || writing || calling || !aiAvailable()) return false
   const mine = loading
   const { style, custom, duo } = settings()
+  const to = $('#to').value
   calling = true
   unlockSound()
   tell('Putting you through…')
   try {
-    const { scene, heard } = await post('/api/ask', { id: runId, style, custom, duo, ...what })
+    const { scene, heard } = await post('/api/ask', { id: runId, style, custom, duo, to, ...what })
     if (mine !== loading) return false
     // Straight after what is on air now; from the empty set, they walk on to take it.
     const at = stage === 'on' && (playing || held) ? index + 1 : index
@@ -772,6 +773,10 @@ function hangUp() {
   if (mic) { mic.cancelled = true; mic.stop() }
 }
 
+$('#to').onchange = () => {
+  $('#question').placeholder = $('#to').value ? 'Ask the agent, e.g. what was the hardest part?' : 'Ask about this session, e.g. why did the tests fail?'
+  $('#question').focus()
+}
 $('#call').onclick = () => {
   $('#phone').hidden = !$('#phone').hidden
   if (!$('#phone').hidden) $('#question').focus()
