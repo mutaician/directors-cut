@@ -18,6 +18,8 @@ const CAST = {
 }
 const ease = (x) => 1 - (1 - Math.min(1, Math.max(0, x))) ** 3
 const mix = (a, b, k) => a + (b - a) * k
+// Gently away and gently to a stop, for walking.
+const glide = (x) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t) }
 
 function box(w, h, d, color, extra = {}) {
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color, roughness: 0.45, metalness: 0.35, ...extra }))
@@ -142,15 +144,53 @@ function buildSet(scene) {
   return { motes }
 }
 
+// The walk-on: each anchor comes in from their own side, the second a beat later.
+const WALK = 3.2
+const STAGGER = 0.4
+export const ENTRANCE = WALK + STAGGER + 0.7
+
+// Puts `head` part of the way to its seat, legs and arms swinging. Returns a
+// function that undoes the swing once the frame is drawn.
+function walkOn(head, side, p) {
+  const [fromX, fromZ, toX] = [side * 2.5, -0.35, side * SEAT]
+  head.armature.position.x = mix(fromX, toX, p)
+  head.armature.position.z = mix(fromZ, 0, p)
+  if (p >= 1) return () => {}
+  head.armature.rotation.y = Math.atan2(toX - fromX, -fromZ)
+  const phase = (Math.hypot(toX - fromX, fromZ) * p / 0.55) * Math.PI
+  const strength = Math.min(1, Math.min(p, 1 - p) * 9) // eases in and out of the stride
+  const swing = Math.sin(phase) * strength
+  const lift = Math.cos(phase) * strength
+  const turns = { LeftUpLeg: -0.45 * swing, RightUpLeg: 0.45 * swing, LeftLeg: 0.7 * Math.max(0, lift), RightLeg: 0.7 * Math.max(0, -lift), LeftArm: 0.25 * swing, RightArm: -0.25 * swing }
+  const undo = []
+  for (const [name, angle] of Object.entries(turns)) {
+    const bone = head.armature.getObjectByName(name)
+    if (!bone) continue
+    const before = bone.quaternion.clone()
+    bone.rotateX(angle)
+    undo.push(() => bone.quaternion.copy(before))
+  }
+  const height = head.armature.position.y
+  head.armature.position.y += Math.abs(Math.sin(phase)) * 0.02 * strength
+  undo.push(() => { head.armature.position.y = height })
+  return () => undo.forEach((f) => f())
+}
+
 // Where the camera is for a shot, `s` seconds in, as an orbit around a point.
 function frameShot(shot, angle, s, duo) {
+  // The set before anyone is on it: a slow look around.
+  if (shot === 'empty') return { at: [0, 1.15, 0], r: 3.9, yaw: 0.28 * Math.sin(s / 7), pitch: 0.12 }
+  if (shot === 'entrance') {
+    const k = ease(s / ENTRANCE)
+    return { at: [0, mix(1.12, 1.01, k), 0], r: mix(4.5, 3.45, k), yaw: mix(0.2, 0.04, k), pitch: mix(0.12, 0.07, k) }
+  }
   if (shot === 'open') {
     const k = ease(s / 6)
     return { at: [0, 1.25, 0], r: mix(5.2, 3.3, k), yaw: mix(-0.85, -0.06, k), pitch: mix(0.42, 0.07, k) }
   }
   if (shot === 'wide') {
     const k = ease(s / 9)
-    const at = [duo ? 0 : -0.3, 1.08, 0]
+    const at = [duo ? 0 : -0.3, 1.01, 0]
     return [
       { at, r: 3.45 - 0.35 * k, yaw: 0.04, pitch: 0.07 },
       { at, r: 3.4, yaw: -0.55 + 0.35 * k, pitch: 0.1 },
@@ -254,15 +294,18 @@ export async function createStudio(cast, onStatus = () => {}) {
   let cutAt = 0
   const aim = new THREE.Vector3()
 
-  // shot: 'open', 'wide', 'a' or 'b'. `clock` is the scene's own time, so a
-  // paused show holds its camera.
-  function render(shot, { duo, clock, angle, speaker }) {
+  // shot: 'open', 'wide', 'a', 'b', 'empty' or 'entrance'. `clock` is the scene's
+  // own time, so a paused show holds its camera. `walk` is left out once the
+  // anchors are seated: below zero the set is empty, else seconds into the walk-on.
+  function render(shot, { duo, clock, angle, speaker, walk }) {
     const now = performance.now()
     const dt = Math.min(100, now - last)
     last = now
     const key = `${shot}:${angle}`
     if (key !== cut || clock < cutAt) { cut = key; cutAt = clock }
-    heads.b.armature.visible = duo
+    heads.a.armature.visible = !(walk < 0)
+    heads.b.armature.visible = duo && !(walk < 0)
+    const settle = []
     for (const [who, head] of Object.entries(heads)) {
       // Whoever is listening turns towards whoever is talking.
       const { side } = CAST[who]
@@ -270,6 +313,9 @@ export async function createStudio(cast, onStatus = () => {}) {
       head.armature.rotation.y = mix(head.armature.rotation.y, turned, Math.min(1, dt / 260))
       head.animate(dt)
       ears?.[who].update(dt)
+      const late = who === 'b' ? STAGGER : 0
+      const p = walk >= 0 ? glide((walk - late) / WALK) : 1
+      settle.push(walkOn(head, side, p))
     }
     const view = frameShot(shot, angle, clock - cutAt, duo)
     const yaw = Math.min(1.35, Math.max(-1.35, view.yaw + look.yaw))
@@ -284,6 +330,7 @@ export async function createStudio(cast, onStatus = () => {}) {
     motes.position.y = Math.sin(now / 3000) * 0.05
     texture.needsUpdate = true
     renderer.render(scene, camera)
+    settle.forEach((undo) => undo())
     return canvas
   }
 

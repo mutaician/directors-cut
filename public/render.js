@@ -327,7 +327,7 @@ function broadcast(ctx, studio, show, index, t, now) {
   } else {
     let shot = now.who === 'agent' || now.shot === 'wide' || now.shot === 'screen' ? 'wide' : speaker
     // The programme opens with a sweep across the studio.
-    if (index === 0 && t < 6) shot = 'open'
+    if (index === 0 && t < 6 && !now.walkedOn) shot = 'open'
     // A different angle each time the camera cuts.
     const angle = index * 3 + (now.turn ?? 0)
     ctx.drawImage(studio.render(shot, { duo: now.duo, clock: t, angle, speaker: now.who }), 0, 0, W, H)
@@ -343,7 +343,54 @@ function broadcast(ctx, studio, show, index, t, now) {
   chrome(ctx, show, scene, now)
 }
 
+// Words on the studio's video wall before the show starts.
+function titleCard(pen, title) {
+  pen.save()
+  pen.fillStyle = '#17112b'
+  pen.fillRect(0, 0, 1024, 576)
+  pen.textAlign = 'center'
+  pen.textBaseline = 'alphabetic'
+  pen.fillStyle = '#ffb347'
+  pen.font = `800 34px ${SANS}`
+  pen.fillText('TONIGHT ON DIRECTOR’S CUT', 512, 170)
+  pen.fillStyle = '#f4ead5'
+  pen.font = `700 76px ${SERIF}`
+  wrap(pen, title, 900, 3).forEach((line, i) => pen.fillText(line, 512, 290 + i * 88))
+  pen.restore()
+}
+
+// The set before the programme: empty, then the anchors walking on.
+function lobby(ctx, show, now) {
+  const studio = now.studio
+  const entering = now.stage === 'entering'
+  ctx.save()
+  ctx.textBaseline = 'alphabetic'
+  if (studio) {
+    titleCard(studio.wall, show.title)
+    ctx.drawImage(studio.render(entering ? 'entrance' : 'empty', { duo: now.duo, clock: now.since, angle: 0, speaker: null, walk: entering ? now.since : -1 }), 0, 0, W, H)
+  } else {
+    ctx.fillStyle = '#100c1f'
+    ctx.fillRect(0, 0, W, H)
+  }
+  ctx.textAlign = 'center'
+  if (!entering) {
+    ctx.fillStyle = '#000000e0'
+    ctx.fillRect(0, H - 190, W, 190)
+    ctx.fillStyle = '#f4ead5'
+    ctx.font = `700 46px ${SERIF}`
+    ctx.fillText('Welcome to Director’s Cut', W / 2, H - 122)
+    ctx.fillStyle = '#ffffffc8'
+    ctx.font = `500 23px ${SANS}`
+    ctx.fillText('Real agent sessions, told as a live show by two anchors.', W / 2, H - 80)
+    ctx.fillStyle = '#ffb347'
+    ctx.font = `800 22px ${SANS}`
+    ctx.fillText(studio ? now.note || '▶  PRESS PLAY TO BEGIN' : 'SETTING UP THE STUDIO…', W / 2, H - 36)
+  }
+  ctx.restore()
+}
+
 export function draw(ctx, show, index, t, now) {
+  if (now.stage && now.stage !== 'on') return lobby(ctx, show, now)
   if (now.studio) {
     ctx.save()
     ctx.textBaseline = 'alphabetic'

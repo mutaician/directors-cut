@@ -41,6 +41,11 @@ let take = 0 // goes up when a new version is asked for
 let base = 0 // the take of the whole episode, which single redos belong to
 let wantsPlay = false // Play was pressed before the script arrived
 let hasOpenAI = false
+let stage = 'on' // 'empty' set, anchors 'entering', or 'on' air
+let enteredAt = 0
+let entrance = 4.3 // seconds; the studio says exactly
+let studioLoading = false
+let walkedOn = false // the opening sweep is skipped after a walk-on
 
 const say = (text) => { $('#status').textContent = text }
 
@@ -50,8 +55,10 @@ let studio = null // the 3D set, once loaded; until then the drawn hosts stand i
 
 // Loaded in the background: the show works without it (no WebGL, slow line).
 async function openStudio() {
+  studioLoading = true
   try {
-    const { createStudio } = await import('./studio.js')
+    const { createStudio, ENTRANCE } = await import('./studio.js')
+    entrance = ENTRANCE
     const cast = { a: castFor('a'), b: castFor('b') }
     studio = await createStudio(cast, (text) => text && !playing && say(text))
     Object.assign(seated, cast)
@@ -61,7 +68,10 @@ async function openStudio() {
   } catch (err) {
     console.error('studio:', err)
     say(`${title} · 3D studio unavailable (${err.message.slice(0, 80)})`)
+    stage = 'on'
   }
+  studioLoading = false
+  if (wantsPlay && !writing) { wantsPlay = false; go(0, true) } // Play was waiting on the set
 }
 
 // Lip-sync needs the audio context, which only exists after a click.
@@ -202,6 +212,14 @@ function go(i, andPlay = playing) {
   if (wantsPlay && !writing) { wantsPlay = false; andPlay = true }
   held = false
   if (andPlay) voice.resume()
+  if (stage !== 'on') {
+    // From the empty set, Play brings the anchors on first; jumping about skips that.
+    if (andPlay && i === 0 && $('#studio').checked) {
+      if (studioLoading && !studio) { wantsPlay = true; return controls() }
+      return enter()
+    }
+    if (andPlay || i !== 0) stage = 'on'
+  }
   index = Math.max(0, Math.min(show.scenes.length - 1, i))
   turn = 0
   sceneStart = performance.now()
@@ -210,6 +228,20 @@ function go(i, andPlay = playing) {
   token++
   hush()
   if (playing) speak(index, token)
+  controls()
+}
+
+// The walk-on. The show itself starts when both are in their seats.
+function enter() {
+  stage = 'entering'
+  walkedOn = false
+  enteredAt = performance.now()
+  index = 0
+  turn = 0
+  playing = true
+  token++
+  hush()
+  prepareScene(show.scenes[0]) // so the first line is ready when they arrive
   controls()
 }
 
@@ -241,14 +273,18 @@ function sceneOver(t, now) {
 }
 
 function frame(now) {
-  if (show) {
+  if (show && stage !== 'on' && $('#studio').checked) {
+    const since = stage === 'entering' ? (now - enteredAt) / 1000 : now / 1000
+    draw(ctx, show, index, 0, { stage, since, duo: $('#booth').value === 'duo', note: wantsPlay ? '● GETTING READY…' : '', studio })
+    if (stage === 'entering' && since >= entrance) { stage = 'on'; walkedOn = true; go(0, true) }
+  } else if (show) {
     const t = Math.max(0, ((playing ? now : pausedAt) - sceneStart) / 1000)
     const scene = show.scenes[index]
     const turns = turnsOf(scene)
     if (speech === 'off') turn = playing || held ? turnAt(turns, t) : 0
     const said = turns[Math.min(turn, turns.length - 1)]
     const note = wantsPlay ? '● WRITING THE SCRIPT' : playing && speech === 'waiting' && t > 0.8 ? '● WARMING UP THE VOICE' : ''
-    draw(ctx, show, index, t, { mouth: voice.level(), turn, who: said.who, shot: said.shot ?? 'wide', caption: said.say, duo: $('#booth').value === 'duo', names: { a: show.cast?.a?.title, b: show.cast?.b?.title }, note, clock: now / 1000, studio: $('#studio').checked ? studio : null })
+    draw(ctx, show, index, t, { mouth: voice.level(), turn, who: said.who, shot: said.shot ?? 'wide', caption: said.say, duo: $('#booth').value === 'duo', walkedOn, names: { a: show.cast?.a?.title, b: show.cast?.b?.title }, note, clock: now / 1000, studio: $('#studio').checked ? studio : null })
     if (playing && sceneOver(t, now)) {
       if (!atEnd()) go(index + 1)
       else {
@@ -333,12 +369,14 @@ function present(run) {
   show.upto = run.steps?.length ?? 0
   show.scenes.forEach((scene, i) => { scene.batch = { after: 0, upto: show.upto, i } })
   show.run = run
+  stage = 'on'
   recall()
   title = heading()
   say(title)
   dots()
   aiButtons()
   go(0, false)
+  stage = $('#studio').checked ? 'empty' : 'on'
   warm()
   reseat()
 }
@@ -626,6 +664,7 @@ async function saveClip() {
   const tick = () => recNote(`● Recording ${clock((performance.now() - began) / 1000)} of about ${about}. Keep this tab in front. The video downloads when the show ends, or when you press Stop & save.`, true)
   tick()
   recTimer = setInterval(tick, 500)
+  if (studio && $('#studio').checked) stage = 'empty'
   go(0, true)
 }
 
@@ -638,6 +677,7 @@ function toggle() {
     wantsPlay = !wantsPlay
     return controls()
   }
+  if (stage === 'entering') { stage = 'on'; return go(0, true) } // a second press skips the walk
   if (playing) {
     finishClip()
     playing = false
@@ -688,7 +728,7 @@ $('#studio').onchange = () => {
   if ($('#studio').checked && !studio) openStudio()
 }
 
-const restartVoice = () => { held = false; unlockSound(); token++; hush(); turn = 0; sceneStart = performance.now(); if (playing) speak(index, token) }
+const restartVoice = () => { held = false; unlockSound(); token++; hush(); turn = 0; sceneStart = performance.now(); if (playing && stage === 'on') speak(index, token) }
 $('#voice').onchange = () => { localStorage.setItem('engine', $('#voice').value); fillVoices(); restartVoice() }
 for (const who of ['a', 'b']) {
   $(`#voice-${who}`).onchange = () => { localStorage.setItem(voiceKey(who), $(`#voice-${who}`).value); restartVoice() }
