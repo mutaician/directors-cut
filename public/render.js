@@ -344,7 +344,7 @@ function broadcast(ctx, studio, show, index, t, now) {
 }
 
 // Words on the studio's video wall before the show starts.
-function titleCard(pen, title) {
+function titleCard(pen, title, recap) {
   pen.save()
   pen.fillStyle = '#17112b'
   pen.fillRect(0, 0, 1024, 576)
@@ -352,7 +352,7 @@ function titleCard(pen, title) {
   pen.textBaseline = 'alphabetic'
   pen.fillStyle = '#ffb347'
   pen.font = `800 34px ${SANS}`
-  pen.fillText('TONIGHT ON DIRECTOR’S CUT', 512, 170)
+  pen.fillText(recap ? '60-SECOND RECAP' : 'TONIGHT ON DIRECTOR’S CUT', 512, 170)
   pen.fillStyle = '#f4ead5'
   pen.font = `700 76px ${SERIF}`
   wrap(pen, title, 900, 3).forEach((line, i) => pen.fillText(line, 512, 290 + i * 88))
@@ -366,7 +366,7 @@ function lobby(ctx, show, now) {
   ctx.save()
   ctx.textBaseline = 'alphabetic'
   if (studio) {
-    titleCard(studio.wall, show.title)
+    titleCard(studio.wall, show.title, now.recap)
     ctx.drawImage(studio.render(entering ? 'entrance' : 'empty', { duo: now.duo, clock: now.since, angle: 0, speaker: null, walk: entering ? now.since : -1 }), 0, 0, W, H)
   } else {
     ctx.fillStyle = '#100c1f'

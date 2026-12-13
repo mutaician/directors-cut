@@ -68,6 +68,11 @@ test('scripts and speech are paid for once, and only for this machine', async (t
   assert.match(asked[3].input, /"outline":\["mail: h"\]/)
   assert.equal((await post('script', { ...good, only: 99 })).status, 400)
 
+  // Looking for a finished script never pays for one.
+  assert.deepEqual(await (await post('script', { id: good.id, style: 'noir', cachedOnly: true })).json(), { missing: true })
+  assert.ok((await (await post('script', { ...good, cachedOnly: true })).json()).scenes)
+  assert.equal(asked.length, 4)
+
   // Nobody can have their own words read out on our key.
   assert.equal((await post('tts', { ...spoken, text: 'Read my essay' })).status, 403)
   assert.equal((await post('script', good, { origin: 'https://elsewhere.example' })).status, 403)

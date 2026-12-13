@@ -182,6 +182,31 @@ export function buildShow(run) {
 
 export const turnsOf = (scene) => scene.turns ?? [{ who: 'a', say: scene.say }]
 
+const wordsIn = (text) => String(text).split(/\s+/).filter(Boolean).length
+
+// About a minute of the episode: the hook, the two moments with most at stake
+// (in the order they aired) and the ending. It reuses lines that already exist,
+// so a recap costs nothing new.
+export function recapScenes(scenes, budget = 130) {
+  const rank = { win: 3, fail: 2, build: 1 }
+  const middle = scenes.slice(1, -1)
+  const best = [...middle].sort((a, b) => (rank[b.kind] ?? 0) - (rank[a.kind] ?? 0) || (b.tension ?? 0) - (a.tension ?? 0)).slice(0, 2)
+  const picked = scenes.length < 3 ? scenes : [scenes[0], ...middle.filter((s) => best.includes(s)), scenes.at(-1)]
+  const share = Math.floor(budget / picked.length)
+  return picked.map((scene) => {
+    let spent = 0
+    // Whole lines only, so their signatures still hold; always at least one.
+    const fits = (text, i) => (spent += wordsIn(text)) <= share || i === 0
+    if (!scene.turns) return { ...scene, say: (scene.say.match(/[^.!?]+[.!?]*\s*/g) ?? [scene.say]).filter(fits).join('').trim() }
+    const turns = []
+    for (const [i, turn] of scene.turns.entries()) {
+      if (!fits(turn.say, i)) break
+      turns.push(turn)
+    }
+    return { ...scene, turns, say: turns.map((t) => t.say).join(' ') }
+  })
+}
+
 // What happened after step `after`, for a show that is following a live session:
 // up to two fresh moments, then where things stand now.
 export function buildUpdate(run, after) {

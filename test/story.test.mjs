@@ -1,7 +1,7 @@
 import { episodeRequest, readEpisode } from '../lib/episode.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { buildShow, buildUpdate, findFights, makeTitle, clean } from '../public/story.js'
+import { buildShow, buildUpdate, recapScenes, findFights, makeTitle, clean } from '../public/story.js'
 
 const cmd = (command, ok, output = '', t = 0) => ({ type: 'command', text: `Run ${command}`, input: { command }, ok, output, t })
 
@@ -55,4 +55,14 @@ test('the cold open leads, the signoff ends, and viewers are only raised if they
   const asked = (facts) => Array.from({ length: 12 }, (_, angle) => episodeRequest('m', 'v', { run: {}, title: 't', facts, duo: true, angle }).instructions).join()
   assert.ok(!asked([]).includes('viewers steer'))
   assert.ok(asked([{ id: 'F1', type: 'comment', what: 'nice' }]).includes('viewers steer'))
+})
+
+test('a recap keeps the hook, the biggest moments and the ending, in whole lines', () => {
+  const line = (say) => ({ who: 'a', say })
+  const scene = (kind, name) => ({ kind, say: name, turns: [line(`${name} one two three`), line('more words '.repeat(30))] })
+  const episode = ['open', 'ask', 'fail', 'build', 'win', 'finale'].map((kind) => scene(kind, kind))
+  const recap = recapScenes(episode)
+  assert.deepEqual(recap.map((s) => s.kind), ['open', 'fail', 'win', 'finale'])
+  assert.ok(recap.every((s) => s.turns.length === 1 && s.turns[0] === episode.find((e) => e.kind === s.kind).turns[0]))
+  assert.equal(recapScenes([{ kind: 'open', say: 'First. ' + 'word '.repeat(200) + '.' }])[0].say, 'First.')
 })

@@ -1,4 +1,4 @@
-import { buildShow, buildUpdate, clean, makeTitle, turnsOf } from './story.js'
+import { buildShow, buildUpdate, clean, makeTitle, turnsOf, recapScenes } from './story.js'
 import { STYLES, DEFAULT_STYLE, VOICES_BY_GENDER, PARADEE_VOICES, CUSTOM_MAX } from './styles.js'
 import { AVATARS, DEFAULT_CAST } from './cast.js'
 import { draw, W, H } from './render.js'
@@ -46,6 +46,7 @@ let enteredAt = 0
 let entrance = 4.3 // seconds; the studio says exactly
 let studioLoading = false
 let walkedOn = false // the opening sweep is skipped after a walk-on
+let recap = false // the one-minute cut is on screen; show.full holds the rest
 
 const say = (text) => { $('#status').textContent = text }
 
@@ -275,7 +276,7 @@ function sceneOver(t, now) {
 function frame(now) {
   if (show && stage !== 'on' && $('#studio').checked) {
     const since = stage === 'entering' ? (now - enteredAt) / 1000 : now / 1000
-    draw(ctx, show, index, 0, { stage, since, duo: $('#booth').value === 'duo', note: wantsPlay ? '● GETTING READY…' : '', studio })
+    draw(ctx, show, index, 0, { stage, since, duo: $('#booth').value === 'duo', note: wantsPlay ? '● GETTING READY…' : '', studio, recap })
     if (stage === 'entering' && since >= entrance) { stage = 'on'; walkedOn = true; go(0, true) }
   } else if (show) {
     const t = Math.max(0, ((playing ? now : pausedAt) - sceneStart) / 1000)
@@ -332,7 +333,7 @@ const scriptKey = () => {
 // Written shows are kept in this browser, so coming back to one costs nothing.
 function keepScript() {
   if (!written) return
-  const value = JSON.stringify({ scenes: show.scenes, cast: show.cast, title: show.title, ticker: show.ticker, upto: show.upto, take, base })
+  const value = JSON.stringify({ scenes: show.full ?? show.scenes, cast: show.cast, title: show.title, ticker: show.ticker, upto: show.upto, take, base })
   try {
     localStorage.setItem(scriptKey(), value)
   } catch {
@@ -357,7 +358,9 @@ function recall() {
 }
 
 function aiButtons() {
-  $('#write').hidden = $('#redo').hidden = !aiAvailable()
+  $('#write').hidden = $('#redo').hidden = !aiAvailable() || recap
+  $('#recap').textContent = recap ? '▶ Full episode' : '⚡ 60-second recap'
+  $('#live').hidden = recap || !show?.run.live
   $('#write').textContent = writing ? 'Writing…' : written ? '✨ Rewrite all' : '✨ Write commentary'
   $('#write').classList.toggle('primary', !written)
   $('#write').disabled = $('#redo').disabled = writing || !show
@@ -371,6 +374,7 @@ function present(run) {
   show.run = run
   stage = 'on'
   recall()
+  if (recap) cutDown()
   title = heading()
   say(title)
   dots()
@@ -398,6 +402,76 @@ function reseat() {
   return seating
 }
 
+// Swaps an episode the server wrote into the show on screen.
+function adopt(answer, version) {
+  stopLive()
+  take = base = version
+  written = true
+  show.full = undefined
+  show.scenes = answer.scenes
+  show.title = answer.title
+  show.cast = answer.cast
+  show.ticker = answer.ticker
+  show.stats.steps = show.upto = answer.upto
+  keepScript()
+  if (recap) cutDown()
+  title = heading()
+  say(title)
+  dots()
+  aiButtons()
+}
+
+// If someone has already had this episode written, show it: it costs nothing.
+async function lookForScript(version = 0) {
+  if (!aiAvailable() || written) return
+  const { style, custom, duo } = settings()
+  if (style === 'custom' && !custom) return
+  const mine = loading
+  const answer = await post('/api/script', { id: runId, style, custom, duo, take: version, cachedOnly: true }).catch(() => null)
+  if (mine !== loading || written || writing || !answer?.scenes?.length || settings().style !== style) return
+  if (playing || held) return // never swap a show out from under the viewer
+  adopt(answer, version)
+  go(0, false)
+  stage = $('#studio').checked ? 'empty' : 'on'
+  warm()
+  reseat()
+}
+
+function cutDown() {
+  show.full ??= show.scenes
+  show.scenes = recapScenes(show.full)
+}
+
+$('#recap').onclick = () => {
+  if (!show || writing) return
+  stopClip()
+  stopLive()
+  hush()
+  token++
+  recap = !recap
+  if (recap) cutDown()
+  else if (show.full) { show.scenes = show.full; show.full = undefined }
+  playing = false
+  dots()
+  aiButtons()
+  go(0, false)
+  stage = $('#studio').checked ? 'empty' : 'on'
+  warm()
+}
+
+// A link that opens this session in this style, for whoever it's sent to.
+$('#share').onclick = async () => {
+  if (!show) return
+  const { style, custom, duo } = settings()
+  const q = new URLSearchParams({ run: runId, style, booth: duo ? 'duo' : 'solo' })
+  if (style === 'custom') q.set('custom', custom)
+  if (written && base) q.set('take', base)
+  if (recap) q.set('recap', '1')
+  const link = `${location.origin}/?${q}`
+  const done = await navigator.clipboard.writeText(link).then(() => true, () => false)
+  recNote(done ? `Link to ${recap ? 'this 60-second recap' : 'this show'} copied.` : link)
+}
+
 async function writeScript() {
   const { style, custom, duo } = settings()
   if (!show || writing || !aiAvailable()) return
@@ -411,19 +485,7 @@ async function writeScript() {
     const from = next
     const answer = await post('/api/script', { id: runId, style, custom, duo, take: next })
     if (mine !== loading || !answer.scenes.length) return
-    stopLive()
-    take = next
-    base = from
-    written = true
-    show.scenes = answer.scenes
-    show.title = answer.title
-    show.cast = answer.cast
-    show.ticker = answer.ticker
-    show.stats.steps = show.upto = answer.upto
-    title = heading()
-    say(title)
-    dots()
-    keepScript()
+    adopt(answer, next)
     await reseat()
     if (mine !== loading) return
     const start = playing || wantsPlay
@@ -478,6 +540,8 @@ async function load(id) {
   writing = false
   wantsPlay = false
   show = null
+  recap = linked.recap
+  linked.recap = false
   ctx.fillStyle = '#0b0910'
   ctx.fillRect(0, 0, W, H)
   say('Cutting the footage…')
@@ -491,6 +555,8 @@ async function load(id) {
     history.replaceState(null, '', `?run=${id}`)
     for (const li of document.querySelectorAll('#list button')) li.classList.toggle('on', li.dataset.id === id)
     present(run)
+    lookForScript(linked.take)
+    linked.take = 0
   } catch (err) {
     say(`Couldn't load that session: ${err.message}`)
   }
@@ -643,7 +709,7 @@ async function saveClip() {
   const stream = new MediaStream([...canvas.captureStream(30).getVideoTracks(), ...voice.recording().getAudioTracks()])
   const recorder = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 5_000_000 })
   const chunks = []
-  const name = show.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40)
+  const name = show.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40) + (recap ? '-recap' : '')
   recorder.ondataavailable = (e) => chunks.push(e.data)
   recorder.onstop = () => {
     if (recorder.cancelled) return
@@ -813,6 +879,14 @@ $('#custom').value = saved('custom', '')
 $('#booth').value = saved('booth', 'duo')
 $('#voice').value = saved('engine', 'auto')
 if ($('#voice').selectedIndex < 0) $('#voice').value = 'auto'
+// A shared link brings its own settings (not saved as the visitor's own).
+const query = new URLSearchParams(location.search)
+const linked = { take: Number(query.get('take')) || 0, recap: query.get('recap') === '1' }
+if (query.get('style') && [...$('#style').options].some((o) => o.value === query.get('style'))) {
+  $('#style').value = query.get('style')
+  $('#custom').value = (query.get('custom') ?? '').slice(0, CUSTOM_MAX)
+  if (['duo', 'solo'].includes(query.get('booth'))) $('#booth').value = query.get('booth')
+}
 showCustom()
 
 addEventListener('keydown', (e) => {
@@ -831,7 +905,7 @@ const ready = restoreOwn().then(() => fetch('/api/voices')).then((r) => r.json()
   $('#style').disabled = $('#booth').disabled = !hasOpenAI
   fillVoices()
 }).catch(() => fillVoices())
-const wanted = new URLSearchParams(location.search).get('run')
+const wanted = query.get('run')
 channels()
   .then((runs) => load(wanted ?? runs[0]?.id))
   .then(() => $('#studio').checked && openStudio())
