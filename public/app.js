@@ -66,6 +66,12 @@ function hookLips() {
   studio?.listen(voice.audioContext()).then(voice.setTaps, (err) => console.error('lip-sync:', err))
 }
 
+// Every way of starting sound goes through here, so mouths always move with it.
+function unlockSound() {
+  voice.unlock()
+  hookLips()
+}
+
 // ---------- settings ----------
 
 const saved = (key, fallback) => localStorage.getItem(key) ?? fallback
@@ -499,7 +505,7 @@ function ended() {
 
 $('#live').onclick = () => {
   if (liveTimer) { stopLive(); return say(title) }
-  voice.unlock()
+  unlockSound()
   liveTimer = setInterval(checkLive, LIVE_EVERY)
   $('#live').classList.add('active')
   $('#live').textContent = '● Live'
@@ -521,7 +527,7 @@ function stopClip() {
 async function saveClip() {
   if (clip?.state === 'recording' || preparingClip) { stopClip(); go(index, false); return say('Clip cancelled.') }
   if (!show || writing) return say('Wait for the script, then save the clip.')
-  voice.unlock()
+  unlockSound()
   stopLive()
   go(0, false)
   preparingClip = true
@@ -559,8 +565,7 @@ async function saveClip() {
 // ---------- controls ----------
 
 function toggle() {
-  voice.unlock()
-  hookLips()
+  unlockSound()
   if (!show || writing) {
     // Still loading or writing: remember the press and start when it lands.
     wantsPlay = !wantsPlay
@@ -616,7 +621,7 @@ $('#studio').onchange = () => {
   if ($('#studio').checked && !studio) openStudio()
 }
 
-const restartVoice = () => { held = false; voice.unlock(); token++; hush(); turn = 0; sceneStart = performance.now(); if (playing) speak(index, token) }
+const restartVoice = () => { held = false; unlockSound(); token++; hush(); turn = 0; sceneStart = performance.now(); if (playing) speak(index, token) }
 $('#voice').onchange = () => { localStorage.setItem('engine', $('#voice').value); fillVoices(); restartVoice() }
 for (const who of ['a', 'b']) {
   $(`#voice-${who}`).onchange = () => { localStorage.setItem(voiceKey(who), $(`#voice-${who}`).value); restartVoice() }
