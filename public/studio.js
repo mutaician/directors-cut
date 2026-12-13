@@ -105,6 +105,21 @@ function buildSet(scene) {
   for (const mesh of [top, front]) mesh.castShadow = mesh.receiveShadow = true
   scene.add(top, front, glow)
 
+  // The station's name, bent to sit on the desk front.
+  const plate = sign(1, 1, 1024, 148, (pen) => {
+    pen.fillStyle = '#140f26'
+    pen.fillRect(0, 0, 1024, 148)
+    pen.strokeStyle = '#ffb347'
+    pen.lineWidth = 6
+    pen.strokeRect(3, 3, 1018, 142)
+    words([['DIRECTOR’S CUT', 92, '#f4ead5', 512, 107]])(pen)
+  })
+  const [wide, tall, middleY] = [1.15, 0.166, 0.815]
+  const faceAt = (y) => outer - 0.15 + (0.1 * y) / 0.95 + 0.006 // just proud of the front
+  plate.geometry = new THREE.CylinderGeometry(faceAt(middleY + tall / 2), faceAt(middleY - tall / 2), tall, 48, 1, true, -wide / faceAt(middleY) / 2, wide / faceAt(middleY))
+  plate.position.set(0, middleY, middle)
+  scene.add(plate)
+
   scene.add(new THREE.HemisphereLight('#cfd6ff', '#2a1a30', 1.2))
   const key = new THREE.SpotLight('#fff1e0', 26, 12, 0.6, 0.6)
   key.position.set(1.4, 3.6, 2.8)
