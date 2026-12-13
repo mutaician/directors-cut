@@ -114,7 +114,7 @@ function buildSet(scene) {
     pen.strokeRect(3, 3, 1018, 142)
     words([['DIRECTOR’S CUT', 92, '#f4ead5', 512, 107]])(pen)
   })
-  const [wide, tall, middleY] = [1.15, 0.166, 0.815]
+  const [wide, tall, middleY] = [1.15, 0.166, 0.828]
   const faceAt = (y) => outer - 0.15 + (0.1 * y) / 0.95 + 0.006 // just proud of the front
   plate.geometry = new THREE.CylinderGeometry(faceAt(middleY + tall / 2), faceAt(middleY - tall / 2), tall, 48, 1, true, -wide / faceAt(middleY) / 2, wide / faceAt(middleY))
   plate.position.set(0, middleY, middle)
@@ -155,7 +155,7 @@ function frameShot(shot, angle, s, duo) {
       { at, r: 3.45 - 0.35 * k, yaw: 0.04, pitch: 0.07 },
       { at, r: 3.4, yaw: -0.55 + 0.35 * k, pitch: 0.1 },
       { at, r: 3.4, yaw: 0.55 - 0.35 * k, pitch: 0.1 },
-      { at: [at[0], 1.34, 0], r: 3.0, yaw: 0.28 - 0.5 * k, pitch: -0.04 },
+      { at: [at[0], 1.17, 0], r: 3.0, yaw: 0.28 - 0.5 * k, pitch: -0.04 },
     ][angle % 4]
   }
   const { x, side } = CAST[shot]
