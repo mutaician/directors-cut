@@ -15,14 +15,16 @@ npm test
 
 ## In the show
 
+- **Walk-on:** the page opens on an empty studio; press Play and the anchors walk to the desk.
+- **60-second recap:** the hook, the two biggest moments and the ending, cut from the episode already written. Copy link sends a show or recap to someone else; a finished script opens for them at no extra cost.
 - **3D studio:** two anchors at a desk who lip-sync and turn to each other, with camera angles that change on each cut. Drag to look around; double-click to reset. Built with [TalkingHead](https://github.com/met4citizen/TalkingHead) and [HeadAudio](https://github.com/met4citizen/HeadAudio) (MIT). Avatar licences: [`public/avatars.md`](public/avatars.md), one of them non-commercial.
 - **Your cast:** choose who sits in each seat, or load your own [TalkingHead-ready](https://github.com/met4citizen/TalkingHead#readme) `.glb`. It stays in your browser. Voices match the avatar.
 - **Two in the booth:** a host and a sidekick talk it through, or pick one narrator.
-- **Styles:** sports, nature documentary, noir, movie trailer, plain English, or describe your own.
+- **Styles:** sports, nature documentary, noir, movie trailer, plain English, or describe your own. For your own style the writer casts the anchors to suit it: gender, voice, way of speaking and on-screen name.
 - **Voices:** choose each commentator's voice.
 - **You decide what is bought:** commentary is written only when you press the button, one scene can be redone on its own, and written shows are kept in your browser.
 - **Go live:** for a running session, new moments are written and narrated as they happen.
-- **Save clip:** records the whole show, with voices, to a video file.
+- **Save clip:** records the show, with voices, in real time. It downloads when the show ends, or when you stop it.
 
 ## Commentary and voices
 
