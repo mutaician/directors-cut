@@ -1,6 +1,8 @@
 # Director's Cut
 
-**[Watch the demo](https://youtu.be/NJXYE2ycpQ0)** · **[Try it](https://directors-cut.mutaician.workers.dev)**
+[![Watch the Director's Cut demo](https://img.youtube.com/vi/NJXYE2ycpQ0/maxresdefault.jpg)](https://youtu.be/NJXYE2ycpQ0)
+
+**[▶ Watch the demo](https://youtu.be/NJXYE2ycpQ0)** · **[Try it live](https://directors-cut.mutaician.workers.dev)**
 
 **NewTv has the broadcast. Director's Cut adds the show.**
 
