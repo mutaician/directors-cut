@@ -52,7 +52,10 @@ let studio = null // the 3D set, once loaded; until then the drawn hosts stand i
 async function openStudio() {
   try {
     const { createStudio } = await import('./studio.js')
-    studio = await createStudio({ a: castFor('a'), b: castFor('b') }, (text) => text && !playing && say(text))
+    const cast = { a: castFor('a'), b: castFor('b') }
+    studio = await createStudio(cast, (text) => text && !playing && say(text))
+    Object.assign(seated, cast)
+    reseat() // the script may have recast while the studio was loading
     say(title || 'Studio ready.')
     if (voice.audioContext()) hookLips()
   } catch (err) {
@@ -79,10 +82,18 @@ const settings = () => ({ style: $('#style').value, custom: $('#custom').value.t
 const pickerEngine = () => ($('#voice').value === 'paradee' || !hasOpenAI ? 'paradee' : 'openai')
 
 const own = {} // the viewer's own avatar files, by seat: { url, gender }
+// Left on "Auto", a seat goes to whoever fits what the writer cast for the style.
+function autoCast(who) {
+  const want = show?.cast?.[who]?.gender
+  if (!want) return DEFAULT_CAST[who]
+  const fits = [DEFAULT_CAST.a, DEFAULT_CAST.b, ...Object.keys(AVATARS)].filter((id) => AVATARS[id].gender === want)
+  const taken = who === 'b' ? chosen('a') : ''
+  return fits.find((id) => id !== taken) ?? DEFAULT_CAST[who]
+}
 const chosen = (who) => {
-  const id = saved(`cast-${who}`, DEFAULT_CAST[who])
+  const id = saved(`cast-${who}`, 'auto')
   if (id === 'own' && own[who]) return 'own'
-  return AVATARS[id] ? id : DEFAULT_CAST[who]
+  return AVATARS[id] ? id : autoCast(who)
 }
 const castFor = (who) => (chosen(who) === 'own' ? own[who] : chosen(who))
 const genderOf = (who) => (chosen(who) === 'own' ? own[who].gender : AVATARS[chosen(who)].gender)
@@ -98,7 +109,8 @@ function fillVoices() {
     if (select.selectedIndex < 0) select.value = ''
     const cast = $(`#cast-${who}`)
     if (own[who] && !cast.querySelector('[value="own"]')) cast.add(new Option('Your own', 'own'), cast.querySelector('[value="pick"]'))
-    cast.value = chosen(who)
+    cast.value = chosen(who) === 'own' ? 'own' : AVATARS[saved(`cast-${who}`, 'auto')] ? chosen(who) : 'auto'
+    cast.options[0].textContent = `Auto (${AVATARS[autoCast(who)].label})`
   }
   $('#cohost').hidden = $('#booth').value !== 'duo'
   $('#cast-b-label').hidden = $('#booth').value !== 'duo'
@@ -111,12 +123,18 @@ const engineFor = (line) => {
   return line.sig ? 'openai' : 'paradee'
 }
 
+// The writer's choice of voice for this seat, if it suits whoever sits there.
+function castVoice(who, engine) {
+  const voiceId = engine === 'openai' ? show.cast?.[who]?.voice : undefined
+  return voiceId && VOICES_BY_GENDER.openai[genderOf(who)].includes(voiceId) ? voiceId : ''
+}
+
 // Everything the voice needs for one turn of one scene.
 function lineFor(scene, said, engine) {
   const { style, custom } = settings()
-  const picked = engine === pickerEngine() && said.who !== 'agent' ? $(`#voice-${said.who}`).value : ''
+  const picked = said.who === 'agent' ? '' : (engine === pickerEngine() && $(`#voice-${said.who}`).value) || castVoice(said.who, engine)
   return {
-    say: said.say, sig: said.sig, kind: scene.kind,
+    say: said.say, sig: said.sig, delivery: said.delivery, kind: scene.kind,
     style: style === 'none' ? DEFAULT_STYLE : style,
     custom: style === 'custom' ? custom : '',
     voice: voice.voiceFor(engine, said.who, picked, style, custom, said.who === 'agent' ? 'm' : genderOf(said.who)),
@@ -230,7 +248,7 @@ function frame(now) {
     if (speech === 'off') turn = playing || held ? turnAt(turns, t) : 0
     const said = turns[Math.min(turn, turns.length - 1)]
     const note = wantsPlay ? '● WRITING THE SCRIPT' : playing && speech === 'waiting' && t > 0.8 ? '● WARMING UP THE VOICE' : ''
-    draw(ctx, show, index, t, { mouth: voice.level(), turn, who: said.who, shot: said.shot ?? 'wide', caption: said.say, duo: $('#booth').value === 'duo', note, clock: now / 1000, studio: $('#studio').checked ? studio : null })
+    draw(ctx, show, index, t, { mouth: voice.level(), turn, who: said.who, shot: said.shot ?? 'wide', caption: said.say, duo: $('#booth').value === 'duo', names: { a: show.cast?.a?.title, b: show.cast?.b?.title }, note, clock: now / 1000, studio: $('#studio').checked ? studio : null })
     if (playing && sceneOver(t, now)) {
       if (!atEnd()) go(index + 1)
       else {
@@ -278,7 +296,7 @@ const scriptKey = () => {
 // Written shows are kept in this browser, so coming back to one costs nothing.
 function keepScript() {
   if (!written) return
-  const value = JSON.stringify({ scenes: show.scenes, title: show.title, ticker: show.ticker, upto: show.upto, take, base })
+  const value = JSON.stringify({ scenes: show.scenes, cast: show.cast, title: show.title, ticker: show.ticker, upto: show.upto, take, base })
   try {
     localStorage.setItem(scriptKey(), value)
   } catch {
@@ -293,6 +311,7 @@ function recall() {
   const kept = JSON.parse(localStorage.getItem(scriptKey()) ?? 'null')
   if (!kept) return
   show.scenes = kept.scenes
+  show.cast = kept.cast
   show.title = kept.title
   show.stats.steps = show.upto = kept.upto
   take = kept.take
@@ -321,6 +340,24 @@ function present(run) {
   aiButtons()
   go(0, false)
   warm()
+  reseat()
+}
+
+// Puts the right people in the seats for this show, one change at a time.
+const seated = {}
+let seating = Promise.resolve()
+function reseat() {
+  fillVoices()
+  seating = seating.then(async () => {
+    if (!studio) return
+    for (const who of ['a', 'b']) {
+      const want = castFor(who)
+      if (seated[who] === want) continue
+      await studio.sit(who, want)
+      seated[who] = want
+    }
+  }).catch((err) => say(`That avatar didn't load: ${err.message.slice(0, 100)}`))
+  return seating
 }
 
 async function writeScript() {
@@ -342,12 +379,15 @@ async function writeScript() {
     written = true
     show.scenes = answer.scenes
     show.title = answer.title
+    show.cast = answer.cast
     show.ticker = answer.ticker
     show.stats.steps = show.upto = answer.upto
     title = heading()
     say(title)
     dots()
     keepScript()
+    await reseat()
+    if (mine !== loading) return
     const start = playing || wantsPlay
     wantsPlay = false
     go(0, start)
@@ -652,6 +692,7 @@ const restartVoice = () => { held = false; unlockSound(); token++; hush(); turn 
 $('#voice').onchange = () => { localStorage.setItem('engine', $('#voice').value); fillVoices(); restartVoice() }
 for (const who of ['a', 'b']) {
   $(`#voice-${who}`).onchange = () => { localStorage.setItem(voiceKey(who), $(`#voice-${who}`).value); restartVoice() }
+  $(`#cast-${who}`).add(new Option('Auto', 'auto'))
   for (const [id, a] of Object.entries(AVATARS)) $(`#cast-${who}`).add(new Option(a.label, id))
   $(`#cast-${who}`).add(new Option('Your own file…', 'pick'))
   $(`#cast-${who}`).onchange = () => {
@@ -665,22 +706,18 @@ for (const who of ['a', 'b']) {
 }
 
 async function seat(who, id, model) {
-  const before = chosen(who)
+  const before = saved(`cast-${who}`, 'auto')
   if (model) own[who] = model
   localStorage.setItem(`cast-${who}`, id)
   fillVoices()
   restartVoice()
   if (!studio) return
   say('Changing seats…')
-  try {
-    await studio.sit(who, castFor(who))
-    say(title)
-  } catch (err) {
-    delete own[who]
-    localStorage.setItem(`cast-${who}`, before)
-    fillVoices()
-    say(`That avatar didn't load: ${err.message.slice(0, 100)}`)
-  }
+  await reseat()
+  if (seated[who] === castFor(who)) return say(title)
+  delete own[who]
+  localStorage.setItem(`cast-${who}`, before)
+  fillVoices()
 }
 
 // Your own avatar (a TalkingHead-ready .glb) stays in this browser: it is

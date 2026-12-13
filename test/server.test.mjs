@@ -17,7 +17,8 @@ test('scripts and speech are paid for once, and only for this machine', async (t
     asked.push(JSON.parse(body))
     if (req.url === '/audio/speech') return res.end('mp3')
     const said = (who, say) => ({ who, say, shot: 'wide', interrupts: false })
-    const script = { title: 'Todo', ticker: ['one'], segments: [{ segment: 'mail', banner: 'Post bag', headline: 'h', fact: 'F2', turns: [said('a', 'Here we go.'), said('b', 'Where?')] }] }
+    const person = (gender, voice, title) => ({ gender, voice, title, delivery: `Gruff and slow, ${title}.` })
+    const script = { cast: { a: person('m', 'onyx', 'captain'), b: person('m', 'nova', 'first mate') }, title: 'Todo', ticker: ['one'], segments: [{ segment: 'mail', banner: 'Post bag', headline: 'h', fact: 'F2', turns: [said('a', 'Here we go.'), said('b', 'Where?')] }] }
     res.end(JSON.stringify({ output: [{ content: [{ type: 'output_text', text: JSON.stringify(script) }] }] }))
   }).listen(0)
   await once(fake, 'listening')
@@ -48,6 +49,13 @@ test('scripts and speech are paid for once, and only for this machine', async (t
   const own = await (await post('script', { id: good.id, style: 'custom', custom: 'a pirate captain', duo: true })).json()
   assert.deepEqual(own.scenes[0].turns.map((x) => x.who), ['a', 'b'])
   assert.match(asked[2].instructions, /pirate captain/)
+  // The writer casts the seats; a voice that doesn't suit the gender is replaced.
+  assert.deepEqual([own.cast.a.gender, own.cast.a.voice, own.cast.a.title, own.cast.b.voice], ['m', 'onyx', 'CAPTAIN', 'ballad'])
+  assert.equal(script.cast, undefined)
+  const [captain] = own.scenes[0].turns
+  assert.equal(captain.delivery, 'Gruff and slow, captain.')
+  const gruff = { text: captain.say, kind: own.scenes[0].kind, style: 'custom', custom: 'a pirate captain', voice: 'onyx', sig: captain.sig, delivery: captain.delivery }
+  assert.equal((await post('tts', { ...gruff, delivery: 'Say it my way' })).status, 403)
   assert.equal((await post('script', { id: good.id, style: 'custom', custom: '  ' })).status, 400)
   // One scene again: a new take is bought once, the same take never twice.
   assert.equal(script.scenes[0].card.text, 'Love this dashboard idea')

@@ -301,7 +301,7 @@ function chrome(ctx, show, scene, now) {
   ctx.fillStyle = color
   ctx.fillRect(0, H - 78, W, 3)
   ctx.font = `800 14px ${SANS}`
-  ctx.fillText(NAMES[now.who] ?? '', 48, H - 56)
+  ctx.fillText(now.names?.[now.who] || (NAMES[now.who] ?? ''), 48, H - 56)
   ctx.fillStyle = now.who === 'a' ? '#fff' : color
   ctx.font = `23px ${SANS}`
   wrap(ctx, now.caption, W - 120, 2).forEach((line, i) => ctx.fillText(line, 48, H - 32 + i * 26))

@@ -44,8 +44,8 @@ function paradee(line) {
 }
 
 // The server only speaks lines it signed when it wrote the script.
-async function openai({ say, kind, style, custom, voice, sig }) {
-  const res = await fetch('/api/tts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: speakable(say), kind, style, custom, voice, sig }) })
+async function openai({ say, kind, style, custom, voice, sig, delivery }) {
+  const res = await fetch('/api/tts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: speakable(say), kind, style, custom, voice, sig, delivery }) })
   if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? `voice failed (${res.status})`)
   return res.blob()
 }
@@ -59,7 +59,7 @@ export function voiceFor(engine, who, picked, style, custom, gender = 'f') {
 }
 
 export function prepare(engine, line) {
-  const key = JSON.stringify([engine, line.voice, line.style, line.custom, line.kind, line.say])
+  const key = JSON.stringify([engine, line.voice, line.style, line.custom, line.kind, line.say, line.delivery])
   if (!made.has(key)) {
     const job = (engine === 'openai' ? openai : paradee)(line)
     job.catch(() => made.delete(key))
