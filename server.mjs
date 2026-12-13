@@ -42,7 +42,8 @@ export const server = createServer(async (req, res) => {
       const chunks = []
       let size = 0
       for await (const chunk of req) {
-        if ((size += chunk.length) > 8000) return send(res, 413, {}, '')
+        // Only a spoken question is big.
+        if ((size += chunk.length) > (url.pathname === '/api/ask' ? 710_000 : 8000)) return send(res, 413, {}, '')
         chunks.push(chunk)
       }
       const request = new Request(`http://${req.headers.host}${req.url}`, { method: req.method, headers: req.headers, body: size ? Buffer.concat(chunks) : undefined })

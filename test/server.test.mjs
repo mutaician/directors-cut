@@ -14,7 +14,12 @@ test('scripts and speech are paid for once, and only for this machine', async (t
     for await (const c of req) body += c
     if (req.url.endsWith('/trajectory')) return res.end(JSON.stringify({ goal: 'Build a todo app', steps: [{ type: 'command', text: 'Run tests', input: { command: 'npm test' }, ok: false, output: 'Error: x', t: 1 }] }))
     if (req.url.endsWith('/comments')) return res.end(JSON.stringify({ comments: [{ name: 'someone', text: 'Love this dashboard idea' }] }))
+    if (req.url === '/audio/transcriptions') { asked.push({ file: body }); return res.end(JSON.stringify({ text: ' Did the tests pass? ' })) }
     asked.push(JSON.parse(body))
+    if (asked.at(-1).text?.format?.name === 'call') {
+      const answer = { caption: 'Did the tests pass?', fact: '', turns: [{ who: 'a', say: 'Good question, caller.', shot: 'wide', interrupts: false }] }
+      return res.end(JSON.stringify({ output: [{ content: [{ type: 'output_text', text: JSON.stringify(answer) }] }] }))
+    }
     if (req.url === '/audio/speech') return res.end('mp3')
     const said = (who, say) => ({ who, say, shot: 'wide', interrupts: false })
     const person = (gender, voice, title) => ({ gender, voice, title, delivery: `Gruff and slow, ${title}.` })
@@ -73,9 +78,20 @@ test('scripts and speech are paid for once, and only for this machine', async (t
   assert.ok((await (await post('script', { ...good, cachedOnly: true })).json()).scenes)
   assert.equal(asked.length, 4)
 
+  // A viewer calls in, typing or speaking; the answer can be voiced.
+  const typed = await (await post('ask', { ...good, question: 'Why did it fail?' })).json()
+  assert.deepEqual([typed.scene.call, typed.scene.kicker, typed.scene.card.text, typed.heard], [true, 'CALLER ON THE LINE', 'Did the tests pass?', 'Why did it fail?'])
+  const [reply] = typed.scene.turns
+  assert.equal((await post('tts', { text: reply.say, kind: typed.scene.kind, style: 'nature', voice: 'nova', sig: reply.sig })).status, 200)
+  const spokenCall = await (await post('ask', { ...good, audio: Buffer.alloc(9000, 1).toString('base64'), mime: 'audio/webm' })).json()
+  assert.equal(spokenCall.heard, 'Did the tests pass?')
+  assert.match(asked.at(-2).file, /gpt-4o-mini-transcribe/)
+  assert.equal((await post('ask', { ...good, question: '  ' })).status, 400)
+  assert.equal((await post('ask', { ...good, question: 'hi' }, { origin: 'https://elsewhere.example' })).status, 403)
+
   // Nobody can have their own words read out on our key.
   assert.equal((await post('tts', { ...spoken, text: 'Read my essay' })).status, 403)
   assert.equal((await post('script', good, { origin: 'https://elsewhere.example' })).status, 403)
   assert.equal((await post('script', { ...good, style: 'constructor' })).status, 400)
-  assert.equal(asked.length, 4)
+  assert.equal(asked.length, 8) // the four scripts and lines above, then the two calls
 })

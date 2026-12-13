@@ -15,6 +15,12 @@
     <section class="stage">
       <canvas id="screen" aria-label="The show"></canvas>
       <p id="rec" role="status" hidden></p>
+      <form id="phone" hidden>
+        <input id="question" type="text" maxlength="300" autocomplete="off" placeholder="Ask about this session, e.g. why did the tests fail?" aria-label="Your question">
+        <button class="primary">Ask</button>
+        <button type="button" id="mic">🎙 Speak</button>
+        <p id="line" role="status">What you type or say is sent to OpenAI to be answered.</p>
+      </form>
       <div class="bar">
         <button id="prev" aria-label="Previous scene">⏮</button>
         <button id="play" class="primary">Play</button>
@@ -28,6 +34,7 @@
       <div class="bar">
         <button id="write" class="primary" hidden>✨ Write commentary</button>
         <button id="redo" title="A new take on the scene on screen" hidden>↻ Redo this scene</button>
+        <button id="call" hidden>📞 Call in</button>
         <button id="recap">⚡ 60-second recap</button>
         <button id="share">🔗 Copy link</button>
       </div>

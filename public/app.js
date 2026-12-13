@@ -333,7 +333,7 @@ const scriptKey = () => {
 // Written shows are kept in this browser, so coming back to one costs nothing.
 function keepScript() {
   if (!written) return
-  const value = JSON.stringify({ scenes: show.full ?? show.scenes, cast: show.cast, title: show.title, ticker: show.ticker, upto: show.upto, take, base })
+  const value = JSON.stringify({ scenes: (show.full ?? show.scenes).filter((s) => !s.call), cast: show.cast, title: show.title, ticker: show.ticker, upto: show.upto, take, base })
   try {
     localStorage.setItem(scriptKey(), value)
   } catch {
@@ -359,6 +359,8 @@ function recall() {
 
 function aiButtons() {
   $('#write').hidden = $('#redo').hidden = !aiAvailable() || recap
+  $('#call').hidden = !aiAvailable()
+  if (!aiAvailable()) $('#phone').hidden = true
   $('#recap').textContent = recap ? '▶ Full episode' : '⚡ 60-second recap'
   $('#live').hidden = recap || !show?.run.live
   $('#write').textContent = writing ? 'Writing…' : written ? '✨ Rewrite all' : '✨ Write commentary'
@@ -508,7 +510,8 @@ async function redoScene() {
   if (!show || writing || !aiAvailable()) return
   const mine = loading
   const at = index
-  const { batch } = show.scenes[at]
+  const { batch, call } = show.scenes[at]
+  if (call) return say('That was a caller. Ask again to hear another answer.')
   writing = true
   aiButtons()
   say('Writing a new take on this scene…')
@@ -530,6 +533,7 @@ async function redoScene() {
 
 async function load(id) {
   if (!id) return
+  hangUp()
   stopClip()
   stopLive()
   hush()
@@ -734,7 +738,102 @@ async function saveClip() {
   go(0, true)
 }
 
+// ---------- a viewer calls in ----------
+
+let calling = false
+let mic // the recorder, while the viewer is speaking
+
+const tell = (text) => { $('#line').textContent = text }
+
+// Puts the question to the anchors and cuts to their answer.
+async function callIn(what) {
+  if (!show || writing || calling || !aiAvailable()) return false
+  const mine = loading
+  const { style, custom, duo } = settings()
+  calling = true
+  unlockSound()
+  tell('Putting you through…')
+  try {
+    const { scene, heard } = await post('/api/ask', { id: runId, style, custom, duo, ...what })
+    if (mine !== loading) return false
+    // Straight after what is on air now; from the empty set, they walk on to take it.
+    const at = stage === 'on' && (playing || held) ? index + 1 : index
+    scene.batch = show.scenes[index].batch
+    show.scenes.splice(at, 0, scene)
+    dots()
+    go(at, true)
+    tell(`You asked: “${heard}”`)
+    return true
+  } catch (err) {
+    if (mine === loading) tell(`Couldn’t connect the call (${err.message}).`)
+    return false
+  } finally {
+    calling = false
+  }
+}
+
+function hangUp() {
+  if (mic) { mic.cancelled = true; mic.stop() }
+}
+
+$('#call').onclick = () => {
+  $('#phone').hidden = !$('#phone').hidden
+  if (!$('#phone').hidden) $('#question').focus()
+}
+
+$('#phone').onsubmit = async (e) => {
+  e.preventDefault()
+  const question = $('#question').value.trim()
+  if (question && (await callIn({ question }))) $('#question').value = ''
+}
+
+$('#mic').onclick = async () => {
+  if (mic) return mic.stop()
+  if (calling) return
+  unlockSound()
+  let stream
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+  } catch {
+    return tell('No microphone to use. Type your question instead.')
+  }
+  // Hold the show, so the anchors aren't recorded with you.
+  const resume = playing && stage === 'on'
+  if (resume) hold()
+  const recorder = new MediaRecorder(stream)
+  const chunks = []
+  const limit = setTimeout(() => recorder.state === 'recording' && recorder.stop(), 15_000)
+  recorder.ondataavailable = (e) => chunks.push(e.data)
+  recorder.onstop = async () => {
+    clearTimeout(limit)
+    stream.getTracks().forEach((t) => t.stop())
+    mic = undefined
+    $('#mic').textContent = '🎙 Speak'
+    if (recorder.cancelled) return tell('')
+    const mime = recorder.mimeType.split(';')[0]
+    const audio = await new Promise((done) => {
+      const reader = new FileReader()
+      reader.onload = () => done(reader.result.split(',')[1])
+      reader.readAsDataURL(new Blob(chunks, { type: mime }))
+    })
+    if (!(await callIn({ audio, mime })) && resume && held) toggle()
+  }
+  mic = recorder
+  recorder.start()
+  $('#mic').textContent = '⏹ Send'
+  tell('Listening… press Send when you’re done (15 seconds at most).')
+}
+
 // ---------- controls ----------
+
+// Freezes the show where it is.
+function hold() {
+  playing = false
+  held = true
+  pausedAt = performance.now()
+  voice.pause()
+  controls()
+}
 
 function toggle() {
   unlockSound()
@@ -746,11 +845,7 @@ function toggle() {
   if (stage === 'entering') { stage = 'on'; return go(0, true) } // a second press skips the walk
   if (playing) {
     finishClip()
-    playing = false
-    held = true
-    pausedAt = performance.now()
-    voice.pause()
-    controls()
+    hold()
   } else if (held) {
     // Carry on: move the scene's clocks past the time spent paused.
     const away = performance.now() - pausedAt

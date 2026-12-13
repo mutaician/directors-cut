@@ -16,6 +16,7 @@ npm test
 ## In the show
 
 - **Walk-on:** the page opens on an empty studio; press Play and the anchors walk to the desk.
+- **Call in:** ask about the session, by voice or typing. The question goes up on screen and the anchors answer it from what the recording shows.
 - **60-second recap:** the hook, the two biggest moments and the ending, cut from the episode already written. Copy link sends a show or recap to someone else; a finished script opens for them at no extra cost.
 - **3D studio:** two anchors at a desk who lip-sync and turn to each other, with camera angles that change on each cut. Drag to look around; double-click to reset. Built with [TalkingHead](https://github.com/met4citizen/TalkingHead) and [HeadAudio](https://github.com/met4citizen/HeadAudio) (MIT). Avatar licences: [`public/avatars.md`](public/avatars.md), one of them non-commercial.
 - **Your cast:** choose who sits in each seat, or load your own [TalkingHead-ready](https://github.com/met4citizen/TalkingHead#readme) `.glb`. It stays in your browser. Voices match the avatar.

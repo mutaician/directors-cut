@@ -40,3 +40,8 @@ aside { max-height: calc(100vh - 130px); overflow: auto; }
 #rec { margin: 8px 0 0; padding: 8px 12px; border-radius: 8px; background: #ffffff12; }
 #rec.live { background: #e5484d33; }
 #rec[hidden] { display: none; }
+
+#phone { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 0; padding: 10px 12px; border-radius: 8px; background: #ffffff12; }
+#phone[hidden] { display: none; }
+#phone input { flex: 1; min-width: 220px; }
+#phone p { flex-basis: 100%; margin: 0; font-size: .85em; opacity: .75; }
