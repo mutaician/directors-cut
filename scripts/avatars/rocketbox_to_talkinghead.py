@@ -1,7 +1,7 @@
 # Rocketbox (3ds Max biped) -> a TalkingHead-ready GLB.
-# usage: blender -b --python convert.py -- in.glb reference.glb out.glb shapekeys.py
 # usage: blender -b --factory-startup --python rocketbox_to_talkinghead.py -- in.glb reference.glb out.glb rename-rocketbox-shapekeys.py
 # reference.glb is TalkingHead's avatars/brunette.glb; the shape-key script is in its blender/ folder.
+import bpy, sys, json, struct, ast, re
 from mathutils import Matrix, Vector, Quaternion
 
 src, ref_path, out, map_path = sys.argv[sys.argv.index('--') + 1:]
