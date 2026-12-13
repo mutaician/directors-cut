@@ -1,6 +1,9 @@
 // Who can sit at the desk. `gender` decides which voices are offered.
 // Licences for these models are in avatars.md.
 export const AVATARS = {
+  nia: { label: 'Nia', gender: 'f', url: 'avatars/nia.glb' },
+  // His head sits tipped back in the idle pose, so lower his chin a little.
+  sam: { label: 'Sam', gender: 'm', url: 'avatars/sam.glb', baseline: { headRotateX: 0.22 } },
   maya: { label: 'Maya', gender: 'f', url: 'avatars/brunette.glb' },
   theo: {
     label: 'Theo', gender: 'm', url: 'avatars/avatarsdk.glb',
@@ -10,4 +13,4 @@ export const AVATARS = {
   },
   ruth: { label: 'Ruth', gender: 'f', url: 'avatars/mpfb.glb' },
 }
-export const DEFAULT_CAST = { a: 'maya', b: 'theo' }
+export const DEFAULT_CAST = { a: 'nia', b: 'sam' }

@@ -112,8 +112,8 @@ function buildSet(scene) {
   key.castShadow = true
   key.shadow.mapSize.set(1024, 1024)
   key.shadow.bias = -0.0005
-  const fill = new THREE.DirectionalLight('#ffe6d0', 0.8)
-  fill.position.set(-1.5, 2, 2.5)
+  const fill = new THREE.DirectionalLight('#ffe6d0', 1.5)
+  fill.position.set(-0.8, 1.9, 3)
   const rim = new THREE.DirectionalLight('#8a6bff', 2.2)
   rim.position.set(-2.2, 2.4, -1.2)
   scene.add(key, key.target, fill, rim)
