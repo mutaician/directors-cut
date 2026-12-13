@@ -148,8 +148,8 @@ function frameShot(shot, angle, s, duo) {
   const closeups = [
     { at: [x, 1.47, 0], r: 1.55 - 0.2 * k, yaw: -side * 0.12, pitch: 0.05 },
     { at: [x, 1.47, 0], r: 1.5, yaw: -side * (0.62 - 0.22 * k), pitch: 0.07 },
-    // Over the other anchor's shoulder.
-    { at: [x, 1.43, 0], r: 2.45 - 0.15 * k, yaw: -side * 1.3, pitch: 0.11 },
+    // Tight on the face.
+    { at: [x, 1.52, 0], r: 1.15 - 0.1 * k, yaw: -side * 0.3, pitch: 0.02 },
   ]
   return closeups[angle % (duo ? 3 : 2)]
 }

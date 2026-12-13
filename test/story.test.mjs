@@ -1,3 +1,4 @@
+import { episodeRequest, readEpisode } from '../lib/episode.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { buildShow, buildUpdate, findFights, makeTitle, clean } from '../public/story.js'
@@ -44,4 +45,14 @@ test('a live update covers only what is new, then where things stand', () => {
   assert.equal(scenes.at(-1).kicker, 'JUST NOW')
   assert.equal(scenes.at(-1).stats, undefined)
   assert.deepEqual(buildUpdate(run, 4), [])
+})
+
+test('the cold open leads, the signoff ends, and viewers are only raised if they wrote', () => {
+  const plan = { title: 't', ticker: [], segments: ['numbers', 'signoff', 'coldopen', 'desk'].map((segment) => ({ segment })) }
+  const episode = readEpisode({ output: [{ content: [{ type: 'output_text', text: JSON.stringify(plan) }] }] })
+  assert.deepEqual(episode.segments.map((s) => s.segment), ['coldopen', 'numbers', 'desk', 'signoff'])
+
+  const asked = (facts) => Array.from({ length: 12 }, (_, angle) => episodeRequest('m', 'v', { run: {}, title: 't', facts, duo: true, angle }).instructions).join()
+  assert.ok(!asked([]).includes('viewers steer'))
+  assert.ok(asked([{ id: 'F1', type: 'comment', what: 'nice' }]).includes('viewers steer'))
 })
