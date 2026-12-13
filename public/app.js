@@ -93,8 +93,10 @@ const settings = () => ({ style: $('#style').value, custom: $('#custom').value.t
 const pickerEngine = () => ($('#voice').value === 'paradee' || !hasOpenAI ? 'paradee' : 'openai')
 
 const own = {} // the viewer's own avatar files, by seat: { url, gender }
-// Left on "Auto", a seat goes to whoever fits what the writer cast for the style.
-const autoCast = (who) => pickAvatar(who, show?.cast?.[who], who === 'b' ? chosen('a') : '')
+// Who the style wants in a seat: as the writer cast it, or as the style comes dressed.
+const roleOf = (who) => show?.cast?.[who] ?? STYLES[$('#style').value]?.seats?.[who]
+// Left on "Auto", a seat goes to whoever fits that role.
+const autoCast = (who) => pickAvatar(who, roleOf(who), who === 'b' ? chosen('a') : '')
 const chosen = (who) => {
   const id = saved(`cast-${who}`, 'auto')
   if (id === 'own' && own[who]) return 'own'
@@ -279,7 +281,7 @@ function frame(now) {
     if (speech === 'off') turn = playing || held ? turnAt(turns, t) : 0
     const said = turns[Math.min(turn, turns.length - 1)]
     const note = wantsPlay ? '● WRITING THE SCRIPT' : playing && speech === 'waiting' && t > 0.8 ? '● WARMING UP THE VOICE' : ''
-    draw(ctx, show, index, t, { mouth: voice.level(), turn, who: said.who, shot: said.shot ?? 'wide', caption: said.say, duo: $('#booth').value === 'duo', walkedOn, names: { a: show.cast?.a?.title, b: show.cast?.b?.title }, note, clock: now / 1000, studio: $('#studio').checked ? studio : null })
+    draw(ctx, show, index, t, { mouth: voice.level(), turn, who: said.who, shot: said.shot ?? 'wide', caption: said.say, duo: $('#booth').value === 'duo', walkedOn, names: { a: roleOf('a')?.title, b: roleOf('b')?.title }, note, clock: now / 1000, studio: $('#studio').checked ? studio : null })
     if (playing && sceneOver(t, now)) {
       if (!atEnd()) go(index + 1)
       else {

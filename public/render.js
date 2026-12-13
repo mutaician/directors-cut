@@ -218,6 +218,7 @@ function ticker(ctx, items, clock) {
   ctx.clip()
   ctx.fillStyle = '#17121f'
   ctx.font = `700 17px ${SANS}`
+  ctx.textAlign = 'left' // the studio overlay leaves it right-aligned
   const text = `${items.join('   ◆   ')}   ◆   `
   const width = ctx.measureText(text).width
   for (let x = -((clock * 90) % width); x < W; x += width) ctx.fillText(text, x, H - 87)

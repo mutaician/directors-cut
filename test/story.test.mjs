@@ -1,6 +1,7 @@
 import { episodeRequest, readEpisode } from '../lib/episode.mjs'
 import { AVATARS, pickAvatar } from '../public/cast.js'
 import { existsSync } from 'node:fs'
+import { STYLES, VOICES_BY_GENDER } from '../public/styles.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { buildShow, buildUpdate, recapScenes, findFights, makeTitle, clean } from '../public/story.js'
@@ -75,4 +76,15 @@ test('anchors are seated by gender and outfit, never the same one twice', () => 
   assert.equal(pickAvatar('b', { gender: 'm', outfit: 'business' }, 'sam'), 'omar')
   assert.equal(pickAvatar('b', undefined), 'sam')
   for (const a of Object.values(AVATARS)) assert.ok(existsSync(new URL(`../public/${a.url}`, import.meta.url)), a.url)
+})
+
+test('every built-in style has voices and a seatable pair', () => {
+  for (const [id, s] of Object.entries(STYLES)) {
+    for (const engine of ['openai', 'paradee']) {
+      for (const g of ['f', 'm']) for (const v of s[engine][g]) assert.ok(VOICES_BY_GENDER[engine][g].includes(v), `${id}: ${v}`)
+    }
+    const a = pickAvatar('a', s.seats?.a)
+    assert.notEqual(pickAvatar('b', s.seats?.b, a), a, id)
+    if (s.seats) assert.equal(AVATARS[a].outfit, s.seats.a.outfit, id)
+  }
 })

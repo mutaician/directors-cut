@@ -21,7 +21,7 @@ npm test
 - **3D studio:** two anchors at a desk who lip-sync and turn to each other, with camera angles that change on each cut. Drag to look around; double-click to reset. Built with [TalkingHead](https://github.com/met4citizen/TalkingHead) and [HeadAudio](https://github.com/met4citizen/HeadAudio) (MIT). Avatar licences: [`public/avatars.md`](public/avatars.md), all Microsoft Rocketbox (MIT).
 - **Your cast:** eleven anchors in suits or medical, fire, police and pilot uniforms. On Auto, a custom style picks who fits. Or choose who sits in each seat, or load your own [TalkingHead-ready](https://github.com/met4citizen/TalkingHead#readme) `.glb`. It stays in your browser. Voices match the avatar.
 - **Two in the booth:** a host and a sidekick talk it through, or pick one narrator.
-- **Styles:** sports, nature documentary, noir, movie trailer, plain English, or describe your own. For your own style the writer casts the anchors to suit it: gender, voice, way of speaking and on-screen name.
+- **Styles:** sports, nature documentary, noir, movie trailer, plain English, hospital drama, fire station, flight deck, soap opera, cooking show, neighbourhood gossip, or describe your own. The uniform styles dress the anchors. For your own style the writer casts the anchors to suit it: gender, voice, way of speaking and on-screen name.
 - **Voices:** choose each commentator's voice.
 - **You decide what is bought:** commentary is written only when you press the button, one scene can be redone on its own, and written shows are kept in your browser.
 - **Go live:** for a running session, new moments are written and narrated as they happen.
@@ -31,7 +31,7 @@ npm test
 
 With an OpenAI key (copy `.env.example` to `.env`, restart):
 
-- an AI model writes the commentary in one of five styles: sports, nature documentary, noir detective, movie trailer, or plain-English explainer;
+- an AI model writes the commentary in the style you pick, from sports commentary to soap opera;
 - OpenAI speaks it, with a delivery that matches the style and the moment.
 
 Each script and line is generated once and cached. The server only speaks lines its own script writer signed, so it can't be used as a free voice service. Session text is sent to OpenAI to write the script.

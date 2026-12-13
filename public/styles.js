@@ -31,6 +31,45 @@ export const STYLES = {
     deliver: 'A friendly, clear, encouraging teacher.',
     openai: { f: ['marin', 'nova'], m: ['verse', 'cedar'] }, paradee: { f: ['af_heart', 'bf_isabella'], m: ['am_puck', 'bm_fable'] },
   },
+  hospital: {
+    label: 'Hospital drama',
+    write: 'A tense, warm medical drama with a doctor and a surgeon: the project is the patient, bugs are symptoms, tests are vital signs and a fix is a recovery. Keep it light, with no gore and no death.',
+    deliver: 'An actor in a hospital drama: urgent, caring, a little theatrical.',
+    openai: { f: ['nova', 'coral'], m: ['cedar', 'verse'] }, paradee: { f: ['af_heart', 'bf_isabella'], m: ['am_puck', 'bm_fable'] },
+    seats: { a: { gender: 'f', outfit: 'medical', title: 'DOCTOR' }, b: { gender: 'm', outfit: 'medical', title: 'SURGEON' } },
+  },
+  firehouse: {
+    label: 'Fire station',
+    write: 'Two firefighters swapping stories back at the station: errors are fires, debugging is putting them out, plain talk, friendly ribbing and calm pride.',
+    deliver: 'A relaxed, hearty firefighter telling a story to the crew.',
+    openai: { f: ['coral', 'sage'], m: ['ash', 'onyx'] }, paradee: { f: ['af_heart', 'bf_isabella'], m: ['am_puck', 'bm_fable'] },
+    seats: { a: { gender: 'f', outfit: 'fire', title: 'CAPTAIN' }, b: { gender: 'm', outfit: 'fire', title: 'ROOKIE' } },
+  },
+  cockpit: {
+    label: 'Flight deck',
+    write: 'A pilot and co-pilot narrating the session as a long-haul flight: takeoff, turbulence for failures, a smooth landing for success. Unflappably calm, with dry understatement.',
+    deliver: 'A calm, smooth airline captain making a cabin announcement.',
+    openai: { f: ['sage', 'marin'], m: ['cedar', 'ballad'] }, paradee: { f: ['af_heart', 'bf_isabella'], m: ['am_puck', 'bm_fable'] },
+    seats: { a: { gender: 'f', outfit: 'pilot', title: 'CAPTAIN' }, b: { gender: 'm', outfit: 'pilot', title: 'FIRST OFFICER' } },
+  },
+  soap: {
+    label: 'Soap opera',
+    write: 'An over-the-top soap opera: betrayal, secrets and long-lost variables. Every small thing is a shocking twist, and the two anchors gasp at each other.',
+    deliver: 'A wildly dramatic soap opera star, gasping and lingering on words.',
+    openai: { f: ['shimmer', 'coral'], m: ['ballad', 'verse'] }, paradee: { f: ['af_heart', 'bf_isabella'], m: ['am_puck', 'bm_fable'] },
+  },
+  kitchen: {
+    label: 'Cooking show',
+    write: 'A lively cooking show: the project is a dish, files are ingredients, a failing test is a burnt sauce and the finished work is plated and tasted.',
+    deliver: 'A cheerful, enthusiastic TV chef talking while cooking.',
+    openai: { f: ['marin', 'nova'], m: ['verse', 'echo'] }, paradee: { f: ['af_heart', 'bf_isabella'], m: ['am_puck', 'bm_fable'] },
+  },
+  gossip: {
+    label: 'Neighbourhood gossip',
+    write: 'Two neighbours gossiping over the fence about what the agent got up to: can you believe it, did you hear, affectionate and nosy, never unkind.',
+    deliver: 'A chatty neighbour sharing juicy gossip in a lowered, delighted voice.',
+    openai: { f: ['coral', 'shimmer'], m: ['echo', 'ash'] }, paradee: { f: ['af_heart', 'bf_isabella'], m: ['am_puck', 'bm_fable'] },
+  },
 }
 export const DEFAULT_STYLE = 'sports'
 
