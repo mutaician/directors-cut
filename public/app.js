@@ -36,6 +36,7 @@ let loading = 0 // ignores answers for a show we have left
 let writing = false
 let written = false // the show on screen has AI commentary
 let take = 0 // goes up when a new version is asked for
+let base = 0 // the take of the whole episode, which single redos belong to
 let wantsPlay = false // Play was pressed before the script arrived
 let hasOpenAI = false
 
@@ -69,7 +70,7 @@ const engineFor = (line) => {
 // Everything the voice needs for one turn of one scene.
 function lineFor(scene, said, engine) {
   const { style, custom } = settings()
-  const picked = engine === pickerEngine() ? $(`#voice-${said.who}`).value : ''
+  const picked = engine === pickerEngine() && said.who !== 'agent' ? $(`#voice-${said.who}`).value : ''
   return {
     say: said.say, sig: said.sig, kind: scene.kind,
     style: style === 'none' ? DEFAULT_STYLE : style,
@@ -102,23 +103,28 @@ async function speak(i, mine) {
   const current = () => mine === token
   speech = 'waiting'
   try {
-    for (let k = 0; k < turns.length; k++) {
+    const make = async (k) => {
       let engine = engineFor(turns[k])
-      const blob = await voice.prepare(engine, lineFor(scene, turns[k], engine)).catch((err) => {
+      return voice.prepare(engine, lineFor(scene, turns[k], engine)).catch((err) => {
         if (engine !== 'openai') throw err
         engine = 'paradee' // OpenAI is unavailable or today's limit is used up
         return voice.prepare(engine, lineFor(scene, turns[k], engine))
       })
+    }
+    for (let k = 0; k < turns.length; k++) {
+      const blob = await make(k)
       if (!current()) return
       turn = k
       speech = 'speaking'
       say(clip?.state === 'recording' ? 'Recording. Keep this tab in front until the show ends.' : title)
-      // Have the next scene ready before it is needed, and no further.
-      if (k === 0 && show.scenes[i + 1]) prepareScene(show.scenes[i + 1])
-      await voice.play(blob, current)
+      // The reply is made while this line is said, so it can come straight back.
+      if (turns[k + 1]) make(k + 1).catch(() => {})
+      else if (show.scenes[i + 1]) prepareScene(show.scenes[i + 1])
+      const cut = !!turns[k + 1]?.cut
+      await voice.play(blob, current, cut ? 0.3 : 0)
       if (!current()) return
       speech = 'waiting'
-      await new Promise((r) => setTimeout(r, 160))
+      if (!cut) await new Promise((r) => setTimeout(r, 140))
       if (!current()) return
     }
   } catch (err) {
@@ -178,7 +184,7 @@ function frame(now) {
     if (speech === 'off') turn = playing ? turnAt(turns, t) : 0
     const said = turns[Math.min(turn, turns.length - 1)]
     const note = wantsPlay ? '● WRITING THE SCRIPT' : playing && speech === 'waiting' && t > 0.8 ? '● WARMING UP THE VOICE' : ''
-    draw(ctx, show, index, t, { mouth: voice.level(), who: said.who, caption: said.say, duo: $('#booth').value === 'duo', note })
+    draw(ctx, show, index, t, { mouth: voice.level(), who: said.who, shot: said.shot ?? 'wide', caption: said.say, duo: $('#booth').value === 'duo', note, clock: now / 1000 })
     if (playing && sceneOver(t, now)) {
       if (!atEnd()) go(index + 1)
       else {
@@ -220,13 +226,13 @@ function warm() {
 const aiAvailable = () => hasOpenAI && $('#style').value !== 'none'
 const scriptKey = () => {
   const { style, custom, duo } = settings()
-  return `script:${JSON.stringify([runId, style, style === 'custom' ? custom : '', duo])}`
+  return `script:v2:${JSON.stringify([runId, style, style === 'custom' ? custom : '', duo])}`
 }
 
 // Written shows are kept in this browser, so coming back to one costs nothing.
 function keepScript() {
   if (!written) return
-  const value = JSON.stringify({ scenes: show.scenes, title: show.title, upto: show.upto, take })
+  const value = JSON.stringify({ scenes: show.scenes, title: show.title, ticker: show.ticker, upto: show.upto, take, base })
   try {
     localStorage.setItem(scriptKey(), value)
   } catch {
@@ -235,7 +241,7 @@ function keepScript() {
 }
 
 function recall() {
-  take = 0
+  take = base = 0
   written = false
   if (!aiAvailable()) return
   const kept = JSON.parse(localStorage.getItem(scriptKey()) ?? 'null')
@@ -244,6 +250,8 @@ function recall() {
   show.title = kept.title
   show.stats.steps = show.upto = kept.upto
   take = kept.take
+  base = kept.base ?? 0
+  show.ticker = kept.ticker
   written = true
 }
 
@@ -276,16 +284,19 @@ async function writeScript() {
   const mine = loading
   writing = true
   aiButtons()
-  say(`Writing the script: ${style === 'custom' ? custom : STYLES[style].label}…`)
+  say(`Planning the episode: ${style === 'custom' ? custom : STYLES[style].label}…`)
   try {
     const next = written ? take + 1 : 0
+    const from = next
     const answer = await post('/api/script', { id: runId, style, custom, duo, take: next })
     if (mine !== loading || !answer.scenes.length) return
     stopLive()
     take = next
+    base = from
     written = true
     show.scenes = answer.scenes
     show.title = answer.title
+    show.ticker = answer.ticker
     show.stats.steps = show.upto = answer.upto
     title = heading()
     say(title)
@@ -316,7 +327,7 @@ async function redoScene() {
   aiButtons()
   say('Writing a new take on this scene…')
   try {
-    const { scene } = await post('/api/script', { id: runId, style, custom, duo, after: batch.after, upto: batch.upto, only: batch.i, take: ++take })
+    const { scene } = await post('/api/script', { id: runId, style, custom, duo, after: batch.after, upto: batch.upto, only: batch.i, take: ++take, base })
     if (mine !== loading) return
     show.scenes[at] = scene
     written = true

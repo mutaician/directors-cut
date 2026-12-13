@@ -8,7 +8,7 @@ const made = new Map() // everything that changes the sound -> Promise<Blob>
 let context
 let analyser
 let samples
-let source
+const sources = new Set() // more than one while someone cuts in
 let tape // the same sound, as a stream a recorder can take
 let finish
 let worker
@@ -49,6 +49,7 @@ async function openai({ say, kind, style, custom, voice, sig }) {
 // Which voice speaks this turn: the viewer's pick, or the style's own.
 export function voiceFor(engine, who, picked, style, custom) {
   const own = (resolveStyle(style, custom) ?? resolveStyle(DEFAULT_STYLE))[engine]
+  if (who === 'agent') return engine === 'openai' ? 'echo' : 'bf_isabella' // the guest has its own voice
   return picked || own[who === 'b' ? 1 : 0]
 }
 
@@ -79,28 +80,31 @@ export function unlock() {
 export const recording = () => tape.stream
 
 export function stop() {
-  if (source) { source.onended = null; source.stop(); source = undefined }
+  for (const source of sources) { source.onended = null; source.stop() }
+  sources.clear()
   finish?.()
 }
 
-// Resolves when the line has been said, or cut off.
-export async function play(blob, stillWanted) {
+// Resolves when the line has been said, or `early` seconds before, so the
+// next speaker can cut in; also when it is stopped.
+export async function play(blob, stillWanted, early = 0) {
   const buffer = await context.decodeAudioData(await blob.arrayBuffer())
   if (!stillWanted()) return
-  stop()
-  source = context.createBufferSource()
+  const source = context.createBufferSource()
   source.buffer = buffer
   source.connect(analyser)
+  sources.add(source)
   await new Promise((resolve) => {
     finish = resolve
-    source.onended = () => { source = undefined; resolve() }
+    source.onended = () => { sources.delete(source); resolve() }
     source.start()
+    if (early && buffer.duration > 1) setTimeout(resolve, (buffer.duration - early) * 1000)
   })
 }
 
 // 0 (silent) to 1 (loud).
 export function level() {
-  if (!source) return 0
+  if (!sources.size) return 0
   analyser.getByteTimeDomainData(samples)
   let sum = 0
   for (const s of samples) sum += (s - 128) ** 2

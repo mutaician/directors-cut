@@ -41,7 +41,7 @@ const isRequest = (s) => s.type === 'milestone' && /^Next:/i.test(s.text ?? '')
 const commandOf = (s) => String(s.input?.command ?? '')
 // Searching and looking around "fail" all the time without anything being wrong.
 const PROBE = /^\s*(cd [^;&|]+(&&|;)\s*)?(ls|cat|grep|rg|which|test|find|head|stat)\b/
-const isFailure = (s) => s.ok === false && !(PROBE.test(commandOf(s)) && !/error|fail|exception/i.test(s.output ?? ''))
+export const isFailure = (s) => s.ok === false && !(PROBE.test(commandOf(s)) && !/error|fail|exception/i.test(s.output ?? ''))
 const keyOf = (s) => {
   const cmd = commandOf(s).replace(/^\s*cd [^;&|]+(&&|;)\s*/, '')
   return cmd ? cmd.split(/\s+/).slice(0, 2).join(' ') : String(s.text ?? '').toLowerCase()
@@ -75,7 +75,7 @@ export function findFights(steps) {
 
 const added = (file) => String(file.diff ?? '').split('\n').filter((l) => l.startsWith('+'))
 
-function findBuilds(steps) {
+export function findBuilds(steps) {
   const seen = new Set()
   return steps
     .flatMap((s, i) => (s.files ?? []).map((f) => ({ i, path: f.path, lines: added(f) })))
@@ -178,20 +178,6 @@ export function buildShow(run) {
     scene.when = scene.at >= 0 && steps[scene.at] ? minutes(steps[scene.at].t) : ''
   }
   return { id: run.id, title, agent, live: !!run.live, stats, scenes: all }
-}
-
-// Puts written commentary onto the scenes. Code and timings stay as recorded.
-export function applyScript(show, script) {
-  for (const { i, headline, turns } of script.lines) {
-    const scene = show.scenes[i]
-    if (!scene || !turns?.length) continue
-    scene.turns = turns
-    scene.say = turns.map((t) => t.say).join(' ')
-    if (scene.kind === 'build') scene.sub = `${scene.headline} · ${scene.sub}`
-    if (headline && scene.kind !== 'ask' && scene.kind !== 'open') scene.headline = headline
-  }
-  if (script.title && show.scenes[0]?.kind === 'open') show.title = show.scenes[0].headline = script.title
-  return show
 }
 
 export const turnsOf = (scene) => scene.turns ?? [{ who: 'a', say: scene.say }]

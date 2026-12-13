@@ -12,10 +12,12 @@ test('scripts and speech are paid for once, and only for this machine', async (t
   const fake = createServer(async (req, res) => {
     let body = ''
     for await (const c of req) body += c
-    if (req.url.endsWith('/trajectory')) return res.end(JSON.stringify({ goal: 'Build a todo app', steps: [] }))
+    if (req.url.endsWith('/trajectory')) return res.end(JSON.stringify({ goal: 'Build a todo app', steps: [{ type: 'command', text: 'Run tests', input: { command: 'npm test' }, ok: false, output: 'Error: x', t: 1 }] }))
+    if (req.url.endsWith('/comments')) return res.end(JSON.stringify({ comments: [{ name: 'someone', text: 'Love this dashboard idea' }] }))
     asked.push(JSON.parse(body))
     if (req.url === '/audio/speech') return res.end('mp3')
-    const script = { title: 'Todo', lines: [{ i: 0, headline: 'h', turns: [{ who: 'a', say: 'Here we go.' }, { who: 'b', say: 'Where?' }] }] }
+    const said = (who, say) => ({ who, say, shot: 'wide', interrupts: false })
+    const script = { title: 'Todo', ticker: ['one'], segments: [{ segment: 'mail', banner: 'Post bag', headline: 'h', fact: 'F2', turns: [said('a', 'Here we go.'), said('b', 'Where?')] }] }
     res.end(JSON.stringify({ output: [{ content: [{ type: 'output_text', text: JSON.stringify(script) }] }] }))
   }).listen(0)
   await once(fake, 'listening')
@@ -48,11 +50,14 @@ test('scripts and speech are paid for once, and only for this machine', async (t
   assert.match(asked[2].instructions, /pirate captain/)
   assert.equal((await post('script', { id: good.id, style: 'custom', custom: '  ' })).status, 400)
   // One scene again: a new take is bought once, the same take never twice.
-  const redo = { ...good, only: 0, take: 1 }
+  assert.equal(script.scenes[0].card.text, 'Love this dashboard idea')
+  assert.equal(script.scenes[0].kicker, 'POST BAG')
+  const redo = { ...good, only: 0, take: 1, base: 0 }
   assert.equal((await (await post('script', redo)).json()).scene.turns[0].say, 'Here we go.')
   await post('script', redo)
   assert.equal(asked.length, 4)
-  assert.match(asked[3].instructions, /marked "rewrite"/)
+  assert.match(asked[3].instructions, /only one segment/)
+  assert.match(asked[3].input, /"outline":\["mail: h"\]/)
   assert.equal((await post('script', { ...good, only: 99 })).status, 400)
 
   // Nobody can have their own words read out on our key.

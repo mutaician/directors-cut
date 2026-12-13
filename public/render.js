@@ -127,7 +127,7 @@ function face(ctx, { x, y, scale, who }, scene, t, mouth) {
   ctx.restore()
 }
 
-function codePanel(ctx, code, t, y, height, width) {
+function codePanel(ctx, code, t, y, height, width, big = false) {
   ctx.fillStyle = '#05060ad9'
   ctx.beginPath()
   ctx.roundRect(72, y, width, height, 16)
@@ -139,10 +139,12 @@ function codePanel(ctx, code, t, y, height, width) {
     ctx.fill()
   })
   const colors = { cmd: '#e8e8f0', err: '#ff7b86', ok: '#72efb0', add: '#9ff0b8' }
-  ctx.font = `21px ${MONO}`
+  const size = big ? 27 : 21
+  const gap = Math.round(size * 1.48)
+  ctx.font = `${size}px ${MONO}`
   let budget = Math.floor(t * 90) // characters typed so far
   code.forEach((line, i) => {
-    const ly = y + 70 + i * 31
+    const ly = y + 70 + i * gap
     if (budget <= 0 || ly > y + height - 14) return
     const text = `${line.cls === 'add' ? '+ ' : ''}${line.text.replace(/\t/g, '  ')}`
     ctx.fillStyle = colors[line.cls]
@@ -167,9 +169,66 @@ function meter(ctx, tension) {
 }
 
 // `now` is who is speaking and saying what, at this instant.
+// A quoted viewer or agent, as an on-screen card.
+function card(ctx, { label, text }, y, width, accent) {
+  ctx.font = `28px ${SANS}`
+  const lines = wrap(ctx, `“${text}”`, width - 80, 5)
+  const height = 76 + lines.length * 40
+  ctx.fillStyle = '#0b0910e6'
+  ctx.beginPath()
+  ctx.roundRect(72, y, width, height, 16)
+  ctx.fill()
+  ctx.fillStyle = accent
+  ctx.fillRect(72, y, 8, height)
+  ctx.font = `800 18px ${SANS}`
+  ctx.fillText(label, 108, y + 40)
+  ctx.fillStyle = '#fff'
+  ctx.font = `28px ${SANS}`
+  lines.forEach((line, i) => ctx.fillText(line, 108, y + 84 + i * 40))
+}
+
+// The agent joins as a remote guest.
+function guest(ctx, x, y, t, mouth) {
+  ctx.save()
+  ctx.fillStyle = '#07151a'
+  ctx.strokeStyle = '#3ddc97'
+  ctx.lineWidth = 3
+  ctx.beginPath()
+  ctx.roundRect(x, y, 300, 220, 14)
+  ctx.fill()
+  ctx.stroke()
+  ctx.fillStyle = '#3ddc97'
+  ctx.font = `800 16px ${SANS}`
+  ctx.fillText('● THE AGENT · LIVE LINK', x + 18, y + 30)
+  for (const dx of [105, 195]) ctx.fillRect(x + dx - 16, y + 76, 32, t % 2.9 < 0.12 ? 4 : 28)
+  for (let i = 0; i < 9; i++) {
+    const h = 6 + mouth * 62 * Math.abs(Math.sin(t * 11 + i * 1.3))
+    ctx.fillRect(x + 82 + i * 16, y + 164 - h / 2, 9, h)
+  }
+  ctx.restore()
+}
+
+function ticker(ctx, items, clock) {
+  if (!items?.length) return
+  ctx.save()
+  ctx.fillStyle = '#ffd166'
+  ctx.fillRect(0, H - 108, W, 30)
+  ctx.beginPath()
+  ctx.rect(0, H - 108, W, 30)
+  ctx.clip()
+  ctx.fillStyle = '#17121f'
+  ctx.font = `700 17px ${SANS}`
+  const text = `${items.join('   ◆   ')}   ◆   `
+  const width = ctx.measureText(text).width
+  for (let x = -((clock * 90) % width); x < W; x += width) ctx.fillText(text, x, H - 87)
+  ctx.restore()
+}
+
 export function draw(ctx, show, index, t, now) {
   const scene = show.scenes[index]
   const accent = TONE[scene.kind][1]
+  const full = now.shot === 'screen' && scene.code // the code takes the screen
+  const close = (now.shot === 'a' || now.shot === 'b') && now.who !== 'agent'
   ctx.save()
   ctx.textBaseline = 'alphabetic'
   backdrop(ctx, scene, t)
@@ -177,80 +236,87 @@ export function draw(ctx, show, index, t, now) {
 
   const slide = (1 - ease(t / 0.55)) * 60
   ctx.globalAlpha = ease(t / 0.4)
+  // Banner
+  ctx.font = `800 22px ${SANS}`
   ctx.fillStyle = accent
-  ctx.font = `800 24px ${SANS}`
-  ctx.fillText(scene.kicker, 72, 92 - slide / 3)
-  if (scene.when) {
-    ctx.fillStyle = '#ffffff88'
-    ctx.textAlign = 'right'
-    ctx.font = `20px ${SANS}`
-    ctx.fillText(scene.when, W - 100, 92)
-    ctx.textAlign = 'left'
-  }
+  ctx.fillRect(60, 48 - slide / 3, ctx.measureText(scene.kicker).width + 28, 38)
+  ctx.fillStyle = '#17121f'
+  ctx.fillText(scene.kicker, 74, 75 - slide / 3)
+  ctx.textAlign = 'right'
+  ctx.fillStyle = '#ffffff99'
+  ctx.font = `700 18px ${SANS}`
+  ctx.fillText(`${show.live ? '● LIVE  ' : ''}DIRECTOR'S CUT${scene.when ? `  ·  ${scene.when}` : ''}`, W - 40, 72)
+  ctx.textAlign = 'left'
 
-  const big = scene.kind === 'open'
-  const size = big ? 80 : scene.code ? 40 : 52
+  const hasPanel = scene.code || scene.card
+  const size = full ? 30 : hasPanel ? 40 : close ? 48 : 68
   ctx.fillStyle = '#fff'
   ctx.font = `700 ${size}px ${SERIF}`
-  const lines = wrap(ctx, scene.headline, 1040, scene.code ? 2 : big ? 3 : 4)
-  let y = big ? 230 : 160
-  for (const line of lines) {
+  const width = close && !hasPanel ? 720 : 1080
+  let y = hasPanel ? 150 : close ? 220 : 210
+  for (const line of wrap(ctx, scene.headline, width, hasPanel ? 2 : 4)) {
     ctx.fillText(line, 72 + slide, y)
     y += size * 1.18
   }
-  if (scene.sub) {
-    ctx.fillStyle = '#ffffffb0'
-    ctx.font = `28px ${SANS}`
-    y -= size * 0.45
-    for (const line of wrap(ctx, scene.sub, 1000, 2)) {
-      y += 34
-      ctx.fillText(line, 72 + slide, y)
-    }
-    y += 46
+  if (scene.sub && !full) {
+    ctx.fillStyle = '#ffffffa0'
+    ctx.font = `24px ${MONO}`
+    ctx.fillText(scene.sub, 72 + slide, y - size * 0.3)
+    y += 34
   }
   ctx.globalAlpha = 1
-  if (scene.code) codePanel(ctx, scene.code, Math.max(0, t - 0.5), y - 10, 620 - y + 10, now.duo ? 900 : 960)
+  const typed = Math.max(0, t - 0.4)
+  if (full) codePanel(ctx, scene.code, typed, 180, 410, 1136, true)
+  else if (scene.code) codePanel(ctx, scene.code, typed, y - 10, 590 - y, close ? 720 : now.duo ? 880 : 960)
+  else if (scene.card) card(ctx, scene.card, y, close ? 720 : 860, accent)
 
   if (scene.stats) {
     const boxes = [['steps', scene.stats.steps], ['files', scene.stats.files], ['failures', scene.stats.failures], ['comebacks', scene.stats.comebacks]]
     boxes.forEach(([label, value], i) => {
-      const x = 72 + i * 250
-      const p = ease((t - 0.4 - i * 0.15) / 0.9)
+      const x = 72 + i * 220
+      const p = ease((t - 0.3 - i * 0.15) / 0.9)
       ctx.globalAlpha = p
       ctx.fillStyle = accent
       ctx.font = `700 76px ${SERIF}`
-      ctx.fillText(String(Math.round(value * p)), x, 520)
+      ctx.fillText(String(Math.round(value * p)), x, 500)
       ctx.fillStyle = '#ffffff99'
       ctx.font = `22px ${SANS}`
-      ctx.fillText(label, x, 556)
+      ctx.fillText(label, x, 536)
     })
     ctx.globalAlpha = 1
   }
 
   meter(ctx, scene.tension)
   const speaking = (who) => (now.who === who ? now.mouth : 0)
-  if (now.duo) {
-    face(ctx, { x: W - 232, y: H - 130, scale: 0.78, who: 'b' }, scene, t, speaking('b'))
-    face(ctx, { x: W - 112, y: H - 130, scale: 0.78, who: 'a' }, scene, t, speaking('a'))
-  } else face(ctx, { x: W - 130, y: H - 140, scale: 1, who: 'a' }, scene, t, now.mouth)
+  const at = (who, x, y2, scale) => face(ctx, { x, y: y2, scale, who }, scene, t, speaking(who))
+  if (now.who === 'agent') guest(ctx, 900, full ? 360 : 260, t, now.mouth)
+  if (full) {
+    at(now.who === 'b' ? 'b' : 'a', W - 110, H - 170, 0.62)
+  } else if (close) {
+    at(now.who === 'b' ? 'b' : 'a', 1030, 420, 2.3)
+  } else if (now.duo) {
+    at('b', W - 232, H - 160, 0.78)
+    at('a', W - 112, H - 160, 0.78)
+  } else at('a', W - 130, H - 170, 1)
   if (scene.kind === 'win') confetti(ctx, t)
+  ticker(ctx, show.ticker, now.clock)
 
   if (now.note) {
     ctx.fillStyle = '#ffffffb0'
     ctx.font = `700 18px ${SANS}`
     ctx.textAlign = 'right'
-    ctx.fillText(now.note, W - 40, H - 92)
+    ctx.fillText(now.note, W - 40, H - 120)
     ctx.textAlign = 'left'
   }
 
   // Lower third: what is being said, in the colour of whoever is saying it.
-  const color = now.who === 'b' ? '#8fd0ff' : accent
-  ctx.fillStyle = '#000000b3'
-  ctx.fillRect(0, H - 76, W, 76)
+  const color = now.who === 'b' ? '#8fd0ff' : now.who === 'agent' ? '#3ddc97' : accent
+  ctx.fillStyle = '#000000d0'
+  ctx.fillRect(0, H - 78, W, 78)
   ctx.fillStyle = color
-  ctx.fillRect(0, H - 76, W, 3)
-  ctx.fillStyle = now.who === 'b' ? color : '#fff'
-  ctx.font = `24px ${SANS}`
+  ctx.fillRect(0, H - 78, W, 3)
+  ctx.fillStyle = now.who === 'a' ? '#fff' : color
+  ctx.font = `25px ${SANS}`
   const caption = wrap(ctx, now.caption, W - 140, 2)
   caption.forEach((line, i) => ctx.fillText(line, 48, H - (caption.length === 1 ? 30 : 45) + i * 30))
   ctx.restore()
