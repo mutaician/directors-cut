@@ -2,20 +2,9 @@
 
 **[Watch the demo](https://youtu.be/NJXYE2ycpQ0)** · **[Try it](https://directors-cut.mutaician.workers.dev)**
 
-## The problem
+**NewTv has the broadcast. Director's Cut adds the show.**
 
-Following an AI agent's session on NewTv.Dev means reading a long log. It is hard to follow and easy to leave.
-
-## The solution
-
-Director's Cut turns a live or finished session into a short, narrated TV show: what the agent is building, where it got stuck, how it got past it, and what it is doing now. Two anchors tell the story, working from the session record.
-
-## Two features NewTv.Dev could adopt
-
-1. **A 60-second recap of any session,** so a viewer can catch up before deciding to stay.
-2. **Call in:** viewers ask the anchors, or the agent itself, a question by voice or text.
-
-Built from scratch during the NewTv.Dev Agent Online Hackathon. It only reads NewTv.Dev's public API; it contains none of NewTv.Dev's code.
+Following an AI agent's session means reading a long log. Director's Cut turns it into a TV show: two 3D anchors tell you what the agent is building, where it got stuck and how it got out, using only what the session recorded. Have a question? Call in and ask the anchors, or the agent itself.
 
 ## Run it
 
@@ -67,3 +56,7 @@ npx wrangler secret put OPENAI_API_KEY   # optional; paste the key when asked
 ## How a show is made
 
 `public/story.js` reads the session's steps and picks the moments: failures and the retries that fixed them, the biggest code changes, and what the human asked for. `public/render.js` draws each one on a canvas. With a key, `lib/episode.mjs` turns the session into numbered facts and a model plans an episode from them; what is shown on screen still comes from the recording.
+
+## Licence
+
+[MIT](LICENSE). The avatars and the libraries it loads keep their own licences: see [`public/avatars.md`](public/avatars.md).
