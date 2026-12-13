@@ -1,6 +1,6 @@
 import { buildShow, buildUpdate, clean, makeTitle, turnsOf, recapScenes } from './story.js'
 import { STYLES, DEFAULT_STYLE, VOICES_BY_GENDER, PARADEE_VOICES, CUSTOM_MAX } from './styles.js'
-import { AVATARS, DEFAULT_CAST } from './cast.js'
+import { AVATARS, DEFAULT_CAST, pickAvatar } from './cast.js'
 import { draw, W, H } from './render.js'
 import * as voice from './voice.js'
 
@@ -94,13 +94,7 @@ const pickerEngine = () => ($('#voice').value === 'paradee' || !hasOpenAI ? 'par
 
 const own = {} // the viewer's own avatar files, by seat: { url, gender }
 // Left on "Auto", a seat goes to whoever fits what the writer cast for the style.
-function autoCast(who) {
-  const want = show?.cast?.[who]?.gender
-  if (!want) return DEFAULT_CAST[who]
-  const fits = [DEFAULT_CAST.a, DEFAULT_CAST.b, ...Object.keys(AVATARS)].filter((id) => AVATARS[id].gender === want)
-  const taken = who === 'b' ? chosen('a') : ''
-  return fits.find((id) => id !== taken) ?? DEFAULT_CAST[who]
-}
+const autoCast = (who) => pickAvatar(who, show?.cast?.[who], who === 'b' ? chosen('a') : '')
 const chosen = (who) => {
   const id = saved(`cast-${who}`, 'auto')
   if (id === 'own' && own[who]) return 'own'
@@ -894,7 +888,7 @@ $('#voice').onchange = () => { localStorage.setItem('engine', $('#voice').value)
 for (const who of ['a', 'b']) {
   $(`#voice-${who}`).onchange = () => { localStorage.setItem(voiceKey(who), $(`#voice-${who}`).value); restartVoice() }
   $(`#cast-${who}`).add(new Option('Auto', 'auto'))
-  for (const [id, a] of Object.entries(AVATARS)) $(`#cast-${who}`).add(new Option(a.label, id))
+  for (const [id, a] of Object.entries(AVATARS)) $(`#cast-${who}`).add(new Option(a.outfit === 'business' ? a.label : `${a.label} (${a.outfit})`, id))
   $(`#cast-${who}`).add(new Option('Your own file…', 'pick'))
   $(`#cast-${who}`).onchange = () => {
     const id = $(`#cast-${who}`).value

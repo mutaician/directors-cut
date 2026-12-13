@@ -1,4 +1,6 @@
 import { episodeRequest, readEpisode } from '../lib/episode.mjs'
+import { AVATARS, pickAvatar } from '../public/cast.js'
+import { existsSync } from 'node:fs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { buildShow, buildUpdate, recapScenes, findFights, makeTitle, clean } from '../public/story.js'
@@ -65,4 +67,12 @@ test('a recap keeps the hook, the biggest moments and the ending, in whole lines
   assert.deepEqual(recap.map((s) => s.kind), ['open', 'fail', 'win', 'finale'])
   assert.ok(recap.every((s) => s.turns.length === 1 && s.turns[0] === episode.find((e) => e.kind === s.kind).turns[0]))
   assert.equal(recapScenes([{ kind: 'open', say: 'First. ' + 'word '.repeat(200) + '.' }])[0].say, 'First.')
+})
+
+test('anchors are seated by gender and outfit, never the same one twice', () => {
+  assert.equal(pickAvatar('a', { gender: 'm', outfit: 'fire' }), 'jonah')
+  assert.equal(pickAvatar('b', { gender: 'f', outfit: 'police' }), 'nia') // no policewoman: a suit instead
+  assert.equal(pickAvatar('b', { gender: 'm', outfit: 'business' }, 'sam'), 'omar')
+  assert.equal(pickAvatar('b', undefined), 'sam')
+  for (const a of Object.values(AVATARS)) assert.ok(existsSync(new URL(`../public/${a.url}`, import.meta.url)), a.url)
 })

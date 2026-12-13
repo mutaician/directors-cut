@@ -1,10 +1,13 @@
 # Rocketbox (3ds Max biped) -> a TalkingHead-ready GLB.
-# usage: blender -b --factory-startup --python rocketbox_to_talkinghead.py -- in.glb reference.glb out.glb rename-rocketbox-shapekeys.py
+# usage: blender -b --factory-startup --python rocketbox_to_talkinghead.py -- in.glb reference.glb out.glb rename-rocketbox-shapekeys.py [drop]
+# drop is a regex of material names to remove: gear that hides a face, and weapons.
 # reference.glb is TalkingHead's avatars/brunette.glb; the shape-key script is in its blender/ folder.
-import bpy, sys, json, struct, ast, re
+import bpy, bmesh, sys, json, struct, ast, re
 from mathutils import Matrix, Vector, Quaternion
 
-src, ref_path, out, map_path = sys.argv[sys.argv.index('--') + 1:]
+args = sys.argv[sys.argv.index('--') + 1:]
+src, ref_path, out, map_path = args[:4]
+drop = args[4] if len(args) > 4 else ''
 
 # ---- the reference skeleton, read straight from the file (glTF axes) ----
 raw = open(ref_path, 'rb').read()
@@ -32,6 +35,15 @@ arm = next(o for o in bpy.data.objects if o.type == 'ARMATURE')
 meshes = [o for o in bpy.data.objects if o.type == 'MESH' and any(m.type == 'ARMATURE' for m in o.modifiers)]
 for o in [o for o in bpy.data.objects if o.type == 'MESH' and o not in meshes]:
     bpy.data.objects.remove(o)
+
+for o in meshes if drop else []:
+    unwanted = {i for i, m in enumerate(o.data.materials) if m and re.search(drop, m.name)}
+    if unwanted:
+        shaped = bmesh.new()
+        shaped.from_mesh(o.data)  # keeps the face shapes
+        bmesh.ops.delete(shaped, geom=[f for f in shaped.faces if f.material_index in unwanted], context='FACES')
+        shaped.to_mesh(o.data)
+        shaped.free()
 
 # Bake the centimetre scale and any object rotation into the data.
 bpy.context.view_layer.update()

@@ -22,7 +22,7 @@ test('scripts and speech are paid for once, and only for this machine', async (t
     }
     if (req.url === '/audio/speech') return res.end('mp3')
     const said = (who, say) => ({ who, say, shot: 'wide', interrupts: false })
-    const person = (gender, voice, title) => ({ gender, voice, title, delivery: `Gruff and slow, ${title}.` })
+    const person = (gender, voice, title) => ({ gender, outfit: 'pilot', voice, title, delivery: `Gruff and slow, ${title}.` })
     const script = { cast: { a: person('m', 'onyx', 'captain'), b: person('m', 'nova', 'first mate') }, title: 'Todo', ticker: ['one'], segments: [{ segment: 'mail', banner: 'Post bag', headline: 'h', fact: 'F2', turns: [said('a', 'Here we go.'), said('b', 'Where?')] }] }
     res.end(JSON.stringify({ output: [{ content: [{ type: 'output_text', text: JSON.stringify(script) }] }] }))
   }).listen(0)
@@ -56,6 +56,7 @@ test('scripts and speech are paid for once, and only for this machine', async (t
   assert.match(asked[2].instructions, /pirate captain/)
   // The writer casts the seats; a voice that doesn't suit the gender is replaced.
   assert.deepEqual([own.cast.a.gender, own.cast.a.voice, own.cast.a.title, own.cast.b.voice], ['m', 'onyx', 'CAPTAIN', 'ballad'])
+  assert.equal(own.cast.a.outfit, 'pilot')
   assert.equal(script.cast, undefined)
   const [captain] = own.scenes[0].turns
   assert.equal(captain.delivery, 'Gruff and slow, captain.')
